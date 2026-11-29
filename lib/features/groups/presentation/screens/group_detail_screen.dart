@@ -7,6 +7,8 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../providers/group_detail_provider.dart';
+import '../../../expense/presentation/providers/add_expense_provider.dart';
+import '../../../expense/presentation/screens/add_expense_screen.dart';
 
 class GroupDetailScreen extends ConsumerWidget {
   final String groupId;
@@ -49,6 +51,22 @@ class GroupDetailScreen extends ConsumerWidget {
     final surfaceColor = isDark ? AppColors.darkSurface : AppColors.lightSurface;
 
     return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        key: const ValueKey('group_add_expense'),
+        backgroundColor: AppColors.mint,
+        foregroundColor: Colors.white,
+        onPressed: () async {
+          final target = await ExpenseTarget.loadGroup(groupId);
+          if (target == null || !context.mounted) return;
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => AddExpenseScreen(target: target)),
+          );
+          notifier.reload();
+        },
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Add expense'),
+      ),
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(

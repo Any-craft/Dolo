@@ -1,0 +1,180 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:dolo/core/database/app_database.dart';
+import 'package:dolo/core/database/tables.dart';
+import 'package:dolo/core/models/expense_model.dart';
+import 'package:dolo/features/expense/presentation/providers/add_expense_provider.dart';
+import 'package:dolo/features/people/data/people_repository.dart';
+import 'package:dolo/features/retention/data/retention_service.dart';
+
+import '../helpers/test_database.dart';
+
+const _sheeda = Person(id: 'c_sheeda', name: 'Sheeda', initials: 'SH');
+
+ExpenseTarget _group() => ExpenseTarget.group(
+      id: 'g_hostel',
+      name: 'Hostel',
+      members: const [
+        Participant(id: 'c_sheeda', name: 'Sheeda', initials: 'SH'),
+        Participant(id: 'c_bilal', name: 'Bilal', initials: 'BI'),
+      ],
+    );
+
+void main() {
+  group('computeSplit', () {
+    test('needs a target and an amount', () {
+      expect(computeSplit(const AddExpenseState()).problem,
+          'Choose who this expense is with');
+      final s = AddExpenseState(target: ExpenseTarget.person(_sheeda));
+      expect(computeSplit(s).problem, 'Enter an amount');
+    });
+
+    test('equal: leaving someone out splits between the rest', () {
+      final s = AddExpenseState(
+        target: _group(),
+        totalAmount: 1000,
+        excluded: const {'c_bilal'},
+      );
+      expect(computeSplit(s).shares, {'user_self': 500, 'c_sheeda': 500});
+    });
+
+    test('equal: odd rupee goes to the payer', () {
+      final s = AddExpenseState(
+          target: _group(), totalAmount: 1000, payerId: 'c_sheeda');
+      final shares = computeSplit(s).shares;
+      expect(shares['c_sheeda'], 334);
+      expect(shares.values.reduce((a, b) => a + b), 1000);
+    });
+
+    test('percent must add up to 100', () {
+      final s = AddExpenseState(
+        target: _group(),
+        totalAmount: 1000,
+        splitMode: SplitMode.percent,
+        percent: const {'user_self': 50, 'c_sheeda': 40},
+      );
+      expect(computeSplit(s).problem, 'Percentages add up to 90%, not 100%');
+
+      final ok = s.copyWith(percent: {'user_self': 50, 'c_sheeda': 30, 'c_bilal': 20});
+      expect(computeSplit(ok).shares, {'user_self': 500, 'c_sheeda': 300, 'c_bilal': 200});
+    });
+
+    test('tally: each item is split between who had it', () {
+      final s = AddExpenseState(
+        target: _group(),
+        splitMode: SplitMode.itemized,
+        items: const [
+          TallyItem(key: 'a', title: 'Biryani', price: 350, memberIds: {'c_sheeda'}),
+          TallyItem(key: 'b', title: 'Chai', price: 80, memberIds: {'user_self', 'c_bilal'}),
+        ],
+      );
+      expect(s.effectiveTotal, 430);
+      expect(computeSplit(s).shares, {'c_sheeda': 350, 'user_self': 40, 'c_bilal': 40});
+    });
+
+    test('rejects a split where nobody owes the payer anything', () {
+      final s = AddExpenseState(
+        target: ExpenseTarget.person(_sheeda),
+        totalAmount: 500,
+        excluded: const {'c_sheeda'},
+      );
+      expect(computeSplit(s).problem, startsWith('Nobody owes anything'));
+    });
+  });
+
+  group('with the database', () {
+    setUpAll(() async {
+      setUpTestDatabase();
+      // Own database folder: test files run in parallel.
+      await databaseFactory.setDatabasesPath(
+          Directory.systemTemp.createTempSync('dolo_money_flows').path);
+    });
+
+    setUp(() async {
+      final db = await AppDatabase.instance.database;
+      await db.delete(DbTables.expenseSplits);
+      await db.delete(DbTables.expenses);
+      await db.delete(DbTables.contacts, where: 'id != ?', whereArgs: ['user_self']);
+    });
+
+    test('adding a friend stores a real contact row', () async {
+      final p = await PeopleRepository.add(name: 'Sheeda Khan', phone: '0300 1234567');
+      expect(p.initials, 'SK');
+      final list = await PeopleRepository.list();
+      expect(list.single.name, 'Sheeda Khan');
+      expect(list.single.balance, 0);
+    });
+
+    test('saving a 1-on-1 expense creates the expense and unpaid split',
+        () async {
+      final friend = await PeopleRepository.add(name: 'Sheeda');
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final sub = container.listen(addExpenseProvider, (_, __) {});
+      addTearDown(sub.close);
+
+      final n = container.read(addExpenseProvider.notifier)
+        ..setTarget(ExpenseTarget.person(friend))
+        ..setTotalAmount(1200)
+        ..setTitle('Lunch');
+      expect(await n.saveExpense(), isNull);
+
+      final db = await AppDatabase.instance.database;
+      final e = (await db.query(DbTables.expenses)).single;
+      expect(e['group_id'], isNull, reason: 'private khata, never synced');
+      expect(e['payer_id'], 'user_self');
+      expect(e['total_amount'], 1200);
+
+      final splits = await db.query(DbTables.expenseSplits, orderBy: 'contact_id');
+      expect({for (final s in splits) s['contact_id']: (s['share_amount'], s['is_paid'])}, {
+        friend.id: (600, 0),
+        'user_self': (600, 1),
+      });
+
+      // Sheeda now owes you Rs 600.
+      expect((await PeopleRepository.list()).single.balance, 600);
+    });
+
+    test('when a friend paid, you owe them', () async {
+      final friend = await PeopleRepository.add(name: 'Bilal');
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final sub = container.listen(addExpenseProvider, (_, __) {});
+      addTearDown(sub.close);
+
+      final n = container.read(addExpenseProvider.notifier)
+        ..setTarget(ExpenseTarget.person(friend))
+        ..setPayer(friend.id)
+        ..setTotalAmount(900);
+      expect(await n.saveExpense(), isNull);
+      expect((await PeopleRepository.list()).single.balance, -450);
+    });
+
+    test('scheduled clean-up removes old settled records only when asked',
+        () async {
+      final db = await AppDatabase.instance.database;
+      final old = DateTime.now().subtract(const Duration(days: 40)).toIso8601String();
+      await db.insert(DbTables.expenses, {
+        'id': 'e_old', 'payer_id': 'user_self', 'title': 'Old', 'category': 'Food',
+        'total_amount': 100, 'split_mode': 'equal', 'payment_method': 'Cash',
+        'is_settled': 1, 'settled_at': old, 'is_trashed': 0, 'created_at': old,
+      });
+
+      // Default "never": kept.
+      await RetentionService().runScheduledCleanup();
+      expect(await db.query(DbTables.expenses), isNotEmpty);
+
+      await db.insert(DbTables.appSettings,
+          {'key': 'auto_purge_metadata_days', 'value': '30'},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+      await RetentionService().runScheduledCleanup();
+      expect(await db.query(DbTables.expenses), isEmpty);
+
+      await db.delete(DbTables.appSettings,
+          where: 'key = ?', whereArgs: ['auto_purge_metadata_days']);
+    });
+  });
+}

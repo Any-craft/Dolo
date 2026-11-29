@@ -1,300 +1,462 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import '../../../../core/algorithms/split_calculator.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/tables.dart';
 import '../../../../core/models/expense_model.dart';
 import '../../../../core/sync/sync_service.dart';
+import '../../../../core/utils/money.dart';
+import '../../../groups/presentation/providers/group_detail_provider.dart';
 import '../../../home/presentation/providers/dashboard_provider.dart';
+import '../../../khata_1on1/presentation/providers/khata_detail_provider.dart';
+import '../../../people/data/people_repository.dart';
+import '../../../people/presentation/providers/people_provider.dart';
 import '../../../settlement/presentation/screens/spends_screen.dart';
 
-class MemberShareItem {
+const String _self = PeopleRepository.self;
+
+/// Someone taking part in an expense. "You" is always [PeopleRepository.self].
+class Participant {
+  const Participant({required this.id, required this.name, required this.initials});
   final String id;
   final String name;
   final String initials;
-  final String colorHex;
-  final int shareAmount;
 
-  const MemberShareItem({
+  bool get isYou => id == _self;
+  static const you = Participant(id: _self, name: 'You', initials: 'ME');
+}
+
+/// Who an expense is with: one friend (private khata) or a group.
+class ExpenseTarget {
+  const ExpenseTarget._({
+    required this.isGroup,
     required this.id,
     required this.name,
-    required this.initials,
-    required this.colorHex,
-    required this.shareAmount,
+    required this.participants,
   });
 
-  MemberShareItem copyWith({int? shareAmount}) {
-    return MemberShareItem(
-      id: id,
-      name: name,
-      initials: initials,
-      colorHex: colorHex,
-      shareAmount: shareAmount ?? this.shareAmount,
+  /// A 1-on-1 expense with [person]. Never synced.
+  factory ExpenseTarget.person(Person person) => ExpenseTarget._(
+        isGroup: false,
+        id: person.id,
+        name: person.name,
+        participants: [
+          Participant.you,
+          Participant(id: person.id, name: person.name, initials: person.initials),
+        ],
+      );
+
+  /// A shared-group expense. [members] should include you.
+  factory ExpenseTarget.group({
+    required String id,
+    required String name,
+    required List<Participant> members,
+  }) =>
+      ExpenseTarget._(
+        isGroup: true,
+        id: id,
+        name: name,
+        participants: [
+          Participant.you,
+          ...members.where((m) => !m.isYou),
+        ],
+      );
+
+  final bool isGroup;
+  final String id;
+  final String name;
+  final List<Participant> participants;
+
+  /// Loads a group and its members from the database.
+  static Future<ExpenseTarget?> loadGroup(String groupId) async {
+    final db = await AppDatabase.instance.database;
+    final g = await db.query(DbTables.groups,
+        where: 'id = ?', whereArgs: [groupId], limit: 1);
+    if (g.isEmpty) return null;
+    final rows = await db.rawQuery('''
+      SELECT gm.contact_id, gm.nickname, c.name, c.avatar_initials
+      FROM "${DbTables.groupMembers}" gm
+      LEFT JOIN "${DbTables.contacts}" c ON c.id = gm.contact_id
+      WHERE gm.group_id = ?
+      ORDER BY gm.joined_at, gm.id
+    ''', [groupId]);
+    final members = [
+      for (final r in rows)
+        if (r['contact_id'] != _self)
+          () {
+            final nick = (r['nickname'] as String?)?.trim() ?? '';
+            final name = nick.isNotEmpty ? nick : ((r['name'] as String?) ?? 'Member');
+            return Participant(
+              id: r['contact_id'] as String,
+              name: name,
+              initials: PeopleRepository.initialsFor(name),
+            );
+          }(),
+    ];
+    return ExpenseTarget.group(
+      id: groupId,
+      name: (g.first['name'] as String?) ?? 'Group',
+      members: members,
     );
   }
 }
 
-class AddExpenseState {
-  final int totalAmount;
+/// One line of a dhaba / canteen bill in Quick tally mode.
+class TallyItem {
+  const TallyItem({
+    required this.key,
+    this.title = '',
+    this.price = 0,
+    this.memberIds = const {},
+  });
+  final String key;
   final String title;
-  final String category;
-  final String payerName;
-  final String groupName;
-  /// Local `groups.id` when this is a shared-group expense; null for a
-  /// private 1-on-1 khata expense (which must never be synced).
-  final String? groupId;
-  final SplitMode splitMode;
-  final List<MemberShareItem> members;
-  final String? receiptPath;
-  final bool isSaving;
+  final int price;
+  final Set<String> memberIds;
 
+  TallyItem copyWith({String? title, int? price, Set<String>? memberIds}) => TallyItem(
+        key: key,
+        title: title ?? this.title,
+        price: price ?? this.price,
+        memberIds: memberIds ?? this.memberIds,
+      );
+}
+
+/// The result of splitting: each person's share, or what's wrong.
+class SplitResult {
+  const SplitResult(this.shares, [this.problem]);
+  final Map<String, int> shares;
+
+  /// A message to show the user, or null when the split is valid.
+  final String? problem;
+  bool get isValid => problem == null;
+}
+
+class AddExpenseState {
   const AddExpenseState({
-    required this.totalAmount,
-    required this.title,
-    required this.category,
-    required this.payerName,
-    required this.groupName,
-    this.groupId,
-    required this.splitMode,
-    required this.members,
+    this.target,
+    this.payerId = _self,
+    this.totalAmount = 0,
+    this.title = '',
+    this.category = 'Food',
+    this.splitMode = SplitMode.equal,
+    this.excluded = const {},
+    this.exact = const {},
+    this.percent = const {},
+    this.items = const [],
     this.receiptPath,
     this.isSaving = false,
   });
 
-  bool get hasRemainder => (totalAmount % members.length) != 0;
+  final ExpenseTarget? target;
+  final String payerId;
+  final int totalAmount;
+  final String title;
+  final String category;
+  final SplitMode splitMode;
+
+  /// Equal mode: people left out of this expense.
+  final Set<String> excluded;
+
+  /// Exact mode: rupees per person.
+  final Map<String, int> exact;
+
+  /// Percent mode: percentage per person.
+  final Map<String, double> percent;
+
+  /// Quick tally mode: bill lines.
+  final List<TallyItem> items;
+  final String? receiptPath;
+  final bool isSaving;
+
+  List<Participant> get participants => target?.participants ?? const [];
+
+  Participant? get payer {
+    for (final p in participants) {
+      if (p.id == payerId) return p;
+    }
+    return participants.isEmpty ? null : participants.first;
+  }
+
+  /// In Quick tally the total is the sum of the lines.
+  int get effectiveTotal => splitMode == SplitMode.itemized
+      ? items.fold(0, (s, i) => s + i.price)
+      : totalAmount;
+
+  SplitResult get split => computeSplit(this);
 
   AddExpenseState copyWith({
+    ExpenseTarget? target,
+    String? payerId,
     int? totalAmount,
     String? title,
     String? category,
-    String? payerName,
-    String? groupName,
-    String? groupId,
-    bool clearGroupId = false,
     SplitMode? splitMode,
-    List<MemberShareItem>? members,
+    Set<String>? excluded,
+    Map<String, int>? exact,
+    Map<String, double>? percent,
+    List<TallyItem>? items,
     String? receiptPath,
     bool? isSaving,
   }) {
     return AddExpenseState(
+      target: target ?? this.target,
+      payerId: payerId ?? this.payerId,
       totalAmount: totalAmount ?? this.totalAmount,
       title: title ?? this.title,
       category: category ?? this.category,
-      payerName: payerName ?? this.payerName,
-      groupName: groupName ?? this.groupName,
-      groupId: clearGroupId ? null : (groupId ?? this.groupId),
       splitMode: splitMode ?? this.splitMode,
-      members: members ?? this.members,
+      excluded: excluded ?? this.excluded,
+      exact: exact ?? this.exact,
+      percent: percent ?? this.percent,
+      items: items ?? this.items,
       receiptPath: receiptPath ?? this.receiptPath,
       isSaving: isSaving ?? this.isSaving,
     );
   }
 }
 
-final addExpenseProvider = StateNotifierProvider<AddExpenseNotifier, AddExpenseState>((ref) {
-  return AddExpenseNotifier(ref);
-});
+/// Pure split logic, so it can be tested without the UI.
+SplitResult computeSplit(AddExpenseState s) {
+  final people = s.participants;
+  if (s.target == null) return const SplitResult({}, 'Choose who this expense is with');
+  final total = s.effectiveTotal;
+
+  Map<String, int> shares;
+  switch (s.splitMode) {
+    case SplitMode.equal:
+      final included = people.where((p) => !s.excluded.contains(p.id)).toList();
+      if (included.isEmpty) return const SplitResult({}, 'Include at least one person');
+      if (total <= 0) return const SplitResult({}, 'Enter an amount');
+      // The payer absorbs any odd rupee when they are included.
+      final payerIndex = included.indexWhere((p) => p.id == s.payerId);
+      final list = SplitCalculator.calculateEqualSplit(
+        totalAmount: total,
+        memberCount: included.length,
+        payerIndex: payerIndex < 0 ? 0 : payerIndex,
+      );
+      shares = {for (var i = 0; i < included.length; i++) included[i].id: list[i]};
+    case SplitMode.exact:
+      if (total <= 0) return const SplitResult({}, 'Enter an amount');
+      shares = {for (final p in people) p.id: s.exact[p.id] ?? 0};
+      final sum = shares.values.fold(0, (a, b) => a + b);
+      if (sum < total) return SplitResult(shares, '${formatRs(total - sum)} left to assign');
+      if (sum > total) return SplitResult(shares, '${formatRs(sum - total)} more than the total');
+    case SplitMode.percent:
+      if (total <= 0) return const SplitResult({}, 'Enter an amount');
+      final pcts = [for (final p in people) s.percent[p.id] ?? 0];
+      final res = SplitCalculator.calculatePercentageSplit(
+        totalAmount: total,
+        percentages: pcts,
+        payerIndex: people.indexWhere((p) => p.id == s.payerId).clamp(0, people.length - 1),
+      );
+      final sumPct = pcts.fold<double>(0, (a, b) => a + b);
+      if (!res.isValid) {
+        final shown = sumPct == sumPct.roundToDouble()
+            ? sumPct.toInt().toString()
+            : sumPct.toStringAsFixed(1);
+        return SplitResult(const {}, 'Percentages add up to $shown%, not 100%');
+      }
+      shares = {for (var i = 0; i < people.length; i++) people[i].id: res.shares[i]};
+    case SplitMode.itemized:
+      if (s.items.isEmpty) return const SplitResult({}, 'Add the first item on the bill');
+      if (s.items.any((i) => i.price <= 0)) {
+        return const SplitResult({}, 'Every item needs a price');
+      }
+      if (s.items.any((i) => i.memberIds.isEmpty)) {
+        return const SplitResult({}, 'Pick who had each item');
+      }
+      final tally = SplitCalculator.calculateItemizedTally(items: [
+        for (final i in s.items)
+          (title: i.title, price: i.price, memberIds: i.memberIds.toList()),
+      ]);
+      shares = tally.perMemberShares;
+  }
+
+  final owedByOthers = shares.entries
+      .where((e) => e.key != s.payerId && e.value > 0)
+      .fold(0, (a, e) => a + e.value);
+  if (owedByOthers == 0) {
+    return SplitResult(shares, 'Nobody owes anything yet. Include someone besides the payer');
+  }
+  return SplitResult(shares);
+}
+
+final addExpenseProvider =
+    StateNotifierProvider.autoDispose<AddExpenseNotifier, AddExpenseState>(
+  (ref) => AddExpenseNotifier(ref),
+);
 
 class AddExpenseNotifier extends StateNotifier<AddExpenseState> {
+  AddExpenseNotifier([this._ref]) : super(const AddExpenseState());
   final Ref? _ref;
 
-  AddExpenseNotifier([this._ref])
-      : super(
-          const AddExpenseState(
-            totalAmount: 3600,
-            title: 'Dinner at Bundu Khan',
-            category: 'Food',
-            payerName: 'You',
-            groupName: 'Hostel Gang',
-            splitMode: SplitMode.equal,
-            members: [
-              MemberShareItem(
-                id: 'user_self',
-                name: 'You',
-                initials: 'AL',
-                colorHex: '#09121F',
-                shareAmount: 900,
-              ),
-              MemberShareItem(
-                id: 'sheeda',
-                name: 'Sheeda',
-                initials: 'SH',
-                colorHex: '#DDF7F2',
-                shareAmount: 900,
-              ),
-              MemberShareItem(
-                id: 'kaptaan',
-                name: 'Kaptaan',
-                initials: 'KP',
-                colorHex: '#E8E6FF',
-                shareAmount: 900,
-              ),
-              MemberShareItem(
-                id: 'hamza',
-                name: 'Hamza',
-                initials: 'HM',
-                colorHex: '#FFE4EA',
-                shareAmount: 900,
-              ),
-            ],
-          ),
-        ) {
-    _recalculateShares();
-  }
-
-  void setTotalAmount(int amount) {
-    state = state.copyWith(totalAmount: amount);
-    _recalculateShares();
-  }
-
-  void setTitle(String title) {
-    state = state.copyWith(title: title);
-  }
-
-  void setCategory(String category) {
-    state = state.copyWith(category: category);
-  }
-
-  void setSplitMode(SplitMode mode) {
-    state = state.copyWith(splitMode: mode);
-    _recalculateShares();
-  }
-
-  void setReceiptPath(String? path) {
-    state = state.copyWith(receiptPath: path);
-  }
-
-  void setGroupId(String? id) {
-    state = state.copyWith(groupId: id, clearGroupId: id == null);
-  }
-
-  void configureGroup({
-    required String groupId,
-    required String groupName,
-    required List<MemberShareItem> members,
-  }) {
-    state = state.copyWith(
-      groupId: groupId,
-      groupName: groupName,
-      members: members,
+  void setTarget(ExpenseTarget target) {
+    // New people: reset per-person inputs and make you the payer.
+    state = AddExpenseState(
+      target: target,
+      totalAmount: state.totalAmount,
+      title: state.title,
+      category: state.category,
+      splitMode: state.splitMode,
+      receiptPath: state.receiptPath,
     );
-    _recalculateShares();
   }
 
-  void _recalculateShares() {
-    if (state.members.isEmpty) return;
+  void setPayer(String id) => state = state.copyWith(payerId: id);
+  void setTotalAmount(int amount) => state = state.copyWith(totalAmount: amount);
+  void setTitle(String title) => state = state.copyWith(title: title);
+  void setCategory(String category) => state = state.copyWith(category: category);
+  void setSplitMode(SplitMode mode) => state = state.copyWith(splitMode: mode);
+  void setReceiptPath(String? path) => state = state.copyWith(receiptPath: path);
 
-    if (state.splitMode == SplitMode.equal) {
-      final shares = SplitCalculator.calculateEqualSplit(
+  void toggleIncluded(String id) {
+    final next = {...state.excluded};
+    if (!next.remove(id)) next.add(id);
+    state = state.copyWith(excluded: next);
+  }
+
+  void setExact(String id, int rupees) =>
+      state = state.copyWith(exact: {...state.exact, id: rupees});
+
+  void setPercent(String id, double pct) =>
+      state = state.copyWith(percent: {...state.percent, id: pct});
+
+  /// Fills Exact or Percent with an even starting point to adjust from.
+  void fillEvenly() {
+    final people = state.participants;
+    if (people.isEmpty) return;
+    if (state.splitMode == SplitMode.exact) {
+      final list = SplitCalculator.calculateEqualSplit(
         totalAmount: state.totalAmount,
-        memberCount: state.members.length,
-        payerIndex: 0, // 'You' absorbs the remainder if any
+        memberCount: people.length,
       );
-
-      final updatedMembers = <MemberShareItem>[];
-      for (int i = 0; i < state.members.length; i++) {
-        updatedMembers.add(state.members[i].copyWith(shareAmount: shares[i]));
-      }
-
-      state = state.copyWith(members: updatedMembers);
+      state = state.copyWith(exact: {
+        for (var i = 0; i < people.length; i++) people[i].id: list[i],
+      });
+    } else if (state.splitMode == SplitMode.percent) {
+      final each = double.parse((100 / people.length).toStringAsFixed(2));
+      final map = {for (final p in people) p.id: each};
+      // Put the rounding leftover on the first person so it adds to 100.
+      map[people.first.id] = double.parse(
+          (100 - each * (people.length - 1)).toStringAsFixed(2));
+      state = state.copyWith(percent: map);
     }
   }
 
-  Future<bool> saveExpense() async {
-    state = state.copyWith(isSaving: true);
+  void addItem() {
+    state = state.copyWith(items: [
+      ...state.items,
+      TallyItem(
+        key: const Uuid().v4(),
+        memberIds: {for (final p in state.participants) p.id},
+      ),
+    ]);
+  }
+
+  void updateItem(String key, {String? title, int? price, Set<String>? memberIds}) {
+    state = state.copyWith(items: [
+      for (final i in state.items)
+        i.key == key ? i.copyWith(title: title, price: price, memberIds: memberIds) : i,
+    ]);
+  }
+
+  void removeItem(String key) =>
+      state = state.copyWith(items: state.items.where((i) => i.key != key).toList());
+
+  /// Saves the expense. Returns null on success, or a message to show.
+  Future<String?> saveExpense() async {
+    final s = state;
+    final split = s.split;
+    if (!split.isValid) return split.problem;
+    if (s.isSaving) return null;
+    state = s.copyWith(isSaving: true);
+
     try {
       final db = await AppDatabase.instance.database;
       final expenseId = const Uuid().v4();
       final now = DateTime.now().toIso8601String();
-
-      // Ensure mock contacts exist so foreign key constraint passes
-      for (final m in state.members) {
-        if (m.id != 'user_self') {
-          await db.insert(
-            DbTables.contacts,
-            {
-              'id': m.id,
-              'name': m.name,
-              'phone': '',
-              'raast_id': '',
-              'avatar_initials': m.initials,
-              'avatar_color': m.colorHex,
-              'is_shadow': 0,
-              'created_at': now,
-            },
-            conflictAlgorithm: ConflictAlgorithm.ignore,
-          );
-        }
-      }
+      final total = s.effectiveTotal;
+      final title = s.title.trim().isEmpty ? s.category : s.title.trim();
+      final target = s.target!;
+      final shares = split.shares.entries.where((e) => e.value > 0).toList();
 
       await db.transaction((txn) async {
+        for (final p in s.participants) {
+          await PeopleRepository.ensure(txn, id: p.id, name: p.name);
+        }
         await txn.insert(DbTables.expenses, {
           'id': expenseId,
-          'group_id': state.groupId,
-          'payer_id': 'user_self',
-          'title': state.title,
-          'category': state.category,
-          'total_amount': state.totalAmount,
-          'split_mode': state.splitMode.name,
+          'group_id': target.isGroup ? target.id : null,
+          'payer_id': s.payerId,
+          'title': title,
+          'category': s.category,
+          'total_amount': total,
+          'split_mode': s.splitMode.name,
           'payment_method': 'Cash',
-          'receipt_image_path': state.receiptPath,
+          'receipt_image_path': s.receiptPath,
           'is_settled': 0,
           'is_trashed': 0,
           'created_at': now,
         });
-
-        for (final m in state.members) {
+        for (final e in shares) {
           await txn.insert(DbTables.expenseSplits, {
-            'id': const Uuid().v4(),
+            'id': '${expenseId}_${e.key}',
             'expense_id': expenseId,
-            'contact_id': m.id,
-            'share_amount': m.shareAmount,
-            'is_paid': m.id == 'user_self' ? 1 : 0,
+            'contact_id': e.key,
+            'share_amount': e.value,
+            // The payer's own share is already paid.
+            'is_paid': e.key == s.payerId ? 1 : 0,
           });
         }
       });
 
-      // Shared-group expenses go to the append-only sync journal
-      // (Architecture §3). Private khata expenses never do.
-      final groupId = state.groupId;
-      if (groupId != null) {
+      // Group expenses go to the append-only sync journal (Architecture §3).
+      // Private 1-on-1 expenses never do.
+      if (target.isGroup) {
         try {
           await SyncService.recordGroupEvent(
             eventId: const Uuid().v4(),
-            groupId: groupId,
+            groupId: target.id,
             eventType: 'expense_created',
             payload: {
               'expense_id': expenseId,
-              'title': state.title.trim(),
-              'category': state.category,
-              'total_amount': state.totalAmount,
-              'split_mode': state.splitMode.name,
-              'payer_id': 'user_self',
+              'title': title,
+              'category': s.category,
+              'total_amount': total,
+              'split_mode': s.splitMode.name,
+              'payer_id': s.payerId,
               'created_at': now,
               'splits': [
-                for (final m in state.members)
+                for (final e in shares)
                   {
-                    'id': '${expenseId}_${m.id}',
-                    'contact_id': m.id,
-                    'share_amount': m.shareAmount,
-                    'is_paid': m.id == 'user_self' ? 1 : 0,
+                    'id': '${expenseId}_${e.key}',
+                    'contact_id': e.key,
+                    'share_amount': e.value,
+                    'is_paid': e.key == s.payerId ? 1 : 0,
                   },
               ],
             },
           );
         } catch (_) {
-          // The expense is already saved locally. A journal failure must not fail the save.
+          // Saved locally; a journal failure must not fail the save.
         }
       }
 
       _ref?.invalidate(dashboardSummaryProvider);
       _ref?.invalidate(spendsCategoryProvider);
-      state = state.copyWith(isSaving: false);
-      return true;
+      _ref?.invalidate(peopleProvider);
+      if (target.isGroup) {
+        _ref?.invalidate(groupsListProvider);
+        _ref?.invalidate(groupDetailProvider);
+      } else {
+        _ref?.invalidate(khataDetailProvider);
+      }
+      if (mounted) state = state.copyWith(isSaving: false);
+      return null;
     } catch (_) {
-      state = state.copyWith(isSaving: false);
-      return false;
+      if (mounted) state = state.copyWith(isSaving: false);
+      return "Couldn't save the expense. Try again.";
     }
   }
 }

@@ -10,6 +10,7 @@ import '../../home/presentation/providers/dashboard_provider.dart';
 import '../../notifications/presentation/providers/notifications_provider.dart';
 import '../../notifications/presentation/screens/notifications_inbox_screen.dart';
 import '../../navigation/main_scaffold.dart';
+import '../../retention/data/retention_service.dart';
 import 'screens/splash_screen.dart';
 import 'screens/welcome_screen.dart';
 
@@ -72,6 +73,11 @@ class _AppStartGateState extends ConsumerState<AppStartGate>
 
   void _enterHome() {
     setState(() => _phase = _Phase.home);
+    // Apply the Storage settings (old receipts, trash, settled records),
+    // then refresh balances in case anything was removed.
+    RetentionService()
+        .runScheduledCleanup()
+        .then((_) => mounted ? ref.invalidate(dashboardSummaryProvider) : null);
     _refreshNotifications();
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _onNotificationTapped());
