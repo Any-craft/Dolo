@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dolo/features/navigation/main_scaffold.dart';
 import 'package:dolo/features/home/presentation/providers/dashboard_provider.dart';
 import 'package:dolo/features/home/domain/models/dashboard_summary.dart';
+import 'package:dolo/features/settlement/presentation/screens/settle_up_picker.dart';
 
 void main() {
   testWidgets('MainScaffold + Add expense navigates to AddExpenseScreen', (WidgetTester tester) async {
@@ -26,6 +27,9 @@ void main() {
             );
           }),
           filteredFeedProvider.overrideWith((ref) => []),
+          peopleYouOweProvider.overrideWith((ref) async => const [
+                Creditor(contactId: 'c_sheeda', name: 'Sheeda', amount: 450),
+              ]),
         ],
         child: const MaterialApp(
           home: MainScaffold(),
@@ -45,15 +49,18 @@ void main() {
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
 
-    // 2. Verify Settle up button opens sheet
+    // 2. Settle up first asks who you're paying, then opens their sheet
     expect(find.text('Settle up'), findsOneWidget);
     await tester.tap(find.text('Settle up'));
     await tester.pumpAndSettle();
-    expect(find.text('with Sheeda'), findsOneWidget);
+    expect(find.text('Who are you paying?'), findsOneWidget);
+    expect(find.text('Sheeda'), findsOneWidget);
+    expect(find.text('Rs 450'), findsOneWidget);
 
-    // Dismiss sheet
-    await tester.tap(find.byIcon(Icons.close));
+    // Dismiss the picker by tapping above it
+    await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
+    expect(find.text('Who are you paying?'), findsNothing);
 
     // 3. Verify Bottom Navigation to Groups
     await tester.tap(find.byIcon(Icons.group_rounded));

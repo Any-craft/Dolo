@@ -4,7 +4,7 @@ import '../groups/presentation/screens/groups_list_screen.dart';
 import '../settlement/presentation/screens/spends_screen.dart';
 import '../settlement/presentation/screens/profile_screen.dart';
 import '../expense/presentation/screens/add_expense_screen.dart';
-import '../settlement/presentation/screens/settle_up_sheet.dart';
+import '../settlement/presentation/screens/settle_up_picker.dart';
 
 class MainScaffold extends StatefulWidget {
   const MainScaffold({super.key});
@@ -26,13 +26,7 @@ class _MainScaffoldState extends State<MainScaffold> {
             MaterialPageRoute(builder: (_) => const AddExpenseScreen()),
           );
         },
-        onSettleUpTap: () {
-          SettleUpSheet.show(
-            context,
-            peerId: 'sheeda',
-            peerName: 'Sheeda',
-          );
-        },
+        onSettleUpTap: () => SettleUpPicker.show(context),
         onProfileTap: () {
           setState(() => _currentIndex = 3);
         },

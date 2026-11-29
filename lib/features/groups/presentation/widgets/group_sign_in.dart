@@ -28,25 +28,36 @@ class GroupAuth {
   }
 }
 
-Future<void> _tryGoogle(BuildContext context) async {
+/// Sign-in is currently anonymous (no Google account), so the UI talks about
+/// turning on group sync rather than signing in with Google.
+Future<bool> _turnOnSync(BuildContext context) async {
   final ok = await GroupAuth.signInWithGoogle();
-  if (!context.mounted) return;
+  if (!context.mounted) return ok;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
         content: Text(
           ok
-              ? 'Signed in. Your groups will sync with friends.'
-              : "Google sign-in isn't connected yet. Your groups still work on this phone.",
+              ? 'Group sync is on. Friends in your groups will see the same balances.'
+              : "Couldn't turn on group sync. Check your internet and try again.",
         ),
       ),
     );
+  return ok;
 }
 
-/// Card at the top of the Groups list.
-class GroupSignInCard extends StatelessWidget {
+/// Card at the top of the Groups list. Once sync is on it shrinks to a
+/// one-line status.
+class GroupSignInCard extends StatefulWidget {
   const GroupSignInCard({super.key});
+
+  @override
+  State<GroupSignInCard> createState() => _GroupSignInCardState();
+}
+
+class _GroupSignInCardState extends State<GroupSignInCard> {
+  late Future<String?> _userId = SyncService.instance.storedUserId();
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +65,32 @@ class GroupSignInCard extends StatelessWidget {
     final primary = isDark ? AppColors.textDarkPrimary : AppColors.textLightPrimary;
     final muted = isDark ? AppColors.textDarkMuted : AppColors.textLightMuted;
 
+    return FutureBuilder<String?>(
+      future: _userId,
+      builder: (context, snap) {
+        if (snap.data != null) {
+          return Row(
+            children: [
+              Icon(Icons.cloud_done_outlined,
+                  size: 18, color: AppColors.selectedInk(isDark)),
+              const SizedBox(width: 8),
+              Text(
+                'Group sync is on',
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.selectedInk(isDark),
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          );
+        }
+        return _card(context, isDark, primary, muted);
+      },
+    );
+  }
+
+  Widget _card(BuildContext context, bool isDark, Color primary, Color muted) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -83,22 +120,28 @@ class GroupSignInCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Sign in so everyone in a group sees the same balances on their own phone.',
+            'Turn on group sync so everyone in a group sees the same balances on their own phone.',
             style: AppTypography.caption.copyWith(color: muted, fontSize: 13),
           ),
           const SizedBox(height: 12),
-          _GoogleButton(onPressed: () => _tryGoogle(context)),
+          _SyncButton(onPressed: () async {
+            if (await _turnOnSync(context) && mounted) {
+              setState(() => _userId = SyncService.instance.storedUserId());
+            }
+          }),
         ],
       ),
     );
   }
 }
 
-/// Shown the first time someone taps "+ New" on Groups. "Use on this phone
-/// only" runs [onContinueLocal] (opens the New group screen).
+/// Shown the first time someone taps "+ New" on Groups, and by Sync now.
+/// "Use on this phone only" runs [onContinueLocal]; turning sync on runs
+/// [onSyncOn]. The returned future completes after either choice.
 Future<void> showGroupSignInSheet(
   BuildContext context, {
   required VoidCallback onContinueLocal,
+  VoidCallback? onSyncOn,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -145,17 +188,20 @@ Future<void> showGroupSignInSheet(
               ),
               const SizedBox(height: 6),
               Text(
-                'Signing in lets everyone in the group add expenses and see the same totals.',
+                'Turning on group sync lets everyone in the group add expenses and see the same totals. No account or password needed.',
                 style: AppTypography.caption.copyWith(color: muted, fontSize: 14),
               ),
               const SizedBox(height: 18),
               point(Icons.people_alt_outlined, 'Friends see expenses as you add them'),
-              point(Icons.phonelink_rounded, 'Your groups come back if you change phones'),
+              point(Icons.wifi_rounded, 'Needs internet only when syncing'),
               point(Icons.lock_outline_rounded, 'Personal khatas still never leave this phone'),
               const SizedBox(height: 8),
-              _GoogleButton(onPressed: () {
-                Navigator.pop(sheetContext);
-                _tryGoogle(context);
+              _SyncButton(onPressed: () async {
+                // Keep the sheet open until sync is on, so callers that await
+                // this sheet see the result.
+                final ok = await _turnOnSync(context);
+                if (sheetContext.mounted) Navigator.pop(sheetContext);
+                if (ok) onSyncOn?.call();
               }),
               const SizedBox(height: 8),
               SizedBox(
@@ -177,8 +223,8 @@ Future<void> showGroupSignInSheet(
   );
 }
 
-class _GoogleButton extends StatelessWidget {
-  const _GoogleButton({required this.onPressed});
+class _SyncButton extends StatelessWidget {
+  const _SyncButton({required this.onPressed});
   final VoidCallback onPressed;
 
   @override
@@ -200,9 +246,9 @@ class _GoogleButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
           ),
         ),
-        icon: const Icon(Icons.login_rounded, size: 20),
+        icon: const Icon(Icons.cloud_sync_outlined, size: 20),
         label: Text(
-          'Continue with Google',
+          'Turn on group sync',
           style: AppTypography.cardTitle.copyWith(
             fontWeight: FontWeight.w700,
             fontSize: 15,

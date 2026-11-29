@@ -181,11 +181,11 @@ class _SheetHeader extends StatelessWidget {
           Container(
             width: 36,
             height: 36,
-            decoration: const BoxDecoration(
-              color: AppColors.mintSquircleBg,
+            decoration: BoxDecoration(
+              color: AppColors.selectedFill(context.isDark),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.handshake_rounded, color: AppColors.mintTextLight, size: 20),
+            child: Icon(Icons.handshake_rounded, color: AppColors.selectedInk(context.isDark), size: 20),
           ),
           const SizedBox(width: 12),
           Column(
@@ -194,7 +194,7 @@ class _SheetHeader extends StatelessWidget {
               const Text('Settle up',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
               Text('with $peerName',
-                  style: const TextStyle(fontSize: 13, color: AppColors.textLightMuted)),
+                  style: TextStyle(fontSize: 13, color: AppColors.muted(context.isDark))),
             ],
           ),
           const Spacer(),
@@ -218,7 +218,7 @@ class _CounterDebtBanner extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.mintSquircleBg,
+        color: AppColors.selectedFill(context.isDark),
         borderRadius: BorderRadius.circular(AppDimensions.radiusMD),
         border: Border.all(color: AppColors.mint.withOpacity(0.3)),
       ),
@@ -229,8 +229,8 @@ class _CounterDebtBanner extends StatelessWidget {
           Expanded(
             child: Text(
               'Counter-debt offset: -Rs $offset applied automatically',
-              style: const TextStyle(
-                  color: AppColors.mintTextLight,
+              style: TextStyle(
+                  color: AppColors.selectedInk(context.isDark),
                   fontSize: 13,
                   fontWeight: FontWeight.w600),
             ),
@@ -251,11 +251,11 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 2),
       child: Text(
         text.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.8,
-            color: AppColors.textLightMuted),
+            color: AppColors.muted(context.isDark)),
       ),
     );
   }
@@ -294,7 +294,7 @@ class _BillCheckTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(
                   color:
-                      bill.isSelected ? AppColors.mint : AppColors.lightBorder,
+                      bill.isSelected ? AppColors.mint : AppColors.border(context.isDark),
                   width: 2,
                 ),
               ),
@@ -312,8 +312,8 @@ class _BillCheckTile extends StatelessWidget {
                           fontWeight: FontWeight.w600, fontSize: 14)),
                   Text(
                     '${bill.date.day}/${bill.date.month}/${bill.date.year}',
-                    style: const TextStyle(
-                        color: AppColors.textLightMuted, fontSize: 12),
+                    style: TextStyle(
+                        color: AppColors.muted(context.isDark), fontSize: 12),
                   ),
                 ],
               ),
@@ -324,8 +324,8 @@ class _BillCheckTile extends StatelessWidget {
                 fontWeight: FontWeight.w700,
                 fontSize: 14,
                 color: bill.isSelected
-                    ? AppColors.roseTextLight
-                    : AppColors.textLightMuted,
+                    ? AppColors.roseInk(context.isDark)
+                    : AppColors.muted(context.isDark),
               ),
             ),
           ],
@@ -382,7 +382,7 @@ class _MethodChip extends StatelessWidget {
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.mint : AppColors.lightPillInactive,
+          color: isSelected ? AppColors.mint : AppColors.pill(context.isDark),
           borderRadius: BorderRadius.circular(30),
         ),
         child: Row(
@@ -391,7 +391,7 @@ class _MethodChip extends StatelessWidget {
             Icon(
               icon,
               size: 18,
-              color: isSelected ? Colors.white : AppColors.textLightMuted,
+              color: isSelected ? Colors.white : AppColors.muted(context.isDark),
             ),
             const SizedBox(width: 6),
             Text(
@@ -399,7 +399,7 @@ class _MethodChip extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 14,
-                color: isSelected ? Colors.white : AppColors.textLightPrimary,
+                color: isSelected ? Colors.white : AppColors.ink(context.isDark),
               ),
             ),
           ],
@@ -467,9 +467,9 @@ class _WalletButton extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: AppColors.lightBackground,
+          color: AppColors.surfaceAlt(context.isDark),
           borderRadius: BorderRadius.circular(AppDimensions.radiusSM),
-          border: Border.all(color: AppColors.lightBorder),
+          border: Border.all(color: AppColors.border(context.isDark)),
         ),
         child: Column(
           children: [
@@ -519,7 +519,7 @@ class _CopyRaastRow extends StatelessWidget {
         padding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: AppColors.mintSquircleBg,
+          color: AppColors.selectedFill(context.isDark),
           borderRadius: BorderRadius.circular(AppDimensions.radiusMD),
           border:
               Border.all(color: AppColors.mint.withOpacity(0.3)),
@@ -529,8 +529,8 @@ class _CopyRaastRow extends StatelessWidget {
             const Icon(Icons.copy_rounded, color: AppColors.mint, size: 18),
             const SizedBox(width: 10),
             Text(label,
-                style: const TextStyle(
-                    color: AppColors.mintTextLight,
+                style: TextStyle(
+                    color: AppColors.selectedInk(context.isDark),
                     fontWeight: FontWeight.w600,
                     fontSize: 13)),
           ],
@@ -554,7 +554,7 @@ class _AttachReceiptPill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppDimensions.radiusMD),
-          border: Border.all(color: AppColors.lightBorder, width: 2),
+          border: Border.all(color: AppColors.border(context.isDark), width: 2),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -565,7 +565,7 @@ class _AttachReceiptPill extends StatelessWidget {
                   : Icons.attach_file_rounded,
               color: imagePath != null
                   ? AppColors.mint
-                  : AppColors.textLightMuted,
+                  : AppColors.muted(context.isDark),
             ),
             const SizedBox(width: 8),
             Text(
@@ -575,8 +575,8 @@ class _AttachReceiptPill extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 color: imagePath != null
-                    ? AppColors.mintTextLight
-                    : AppColors.textLightMuted,
+                    ? AppColors.selectedInk(context.isDark)
+                    : AppColors.muted(context.isDark),
               ),
             ),
           ],
@@ -595,24 +595,24 @@ class _SummaryRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.mintSquircleBg,
+        color: AppColors.selectedFill(context.isDark),
         borderRadius: BorderRadius.circular(AppDimensions.radiusMD),
       ),
       child: Row(
         children: [
-          const Expanded(
+          Expanded(
             child: Text('You pay',
                 style: TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 15,
-                    color: AppColors.mintTextLight)),
+                    color: AppColors.selectedInk(context.isDark))),
           ),
           Text(
             formatRs(netRs),
-            style: const TextStyle(
+            style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 22,
-                color: AppColors.mintTextLight),
+                color: AppColors.selectedInk(context.isDark)),
           ),
         ],
       ),

@@ -87,9 +87,23 @@ class AppColors {
   static Color selectedFill(bool isDark) => isDark ? mintGlass : mintSquircleBg;
   static Color selectedInk(bool isDark) => isDark ? mintTextDark : mintTextLight;
 
+  // Light/dark pairs, so widgets don't repeat `isDark ? a : b` everywhere.
+  static Color ink(bool isDark) => isDark ? textDarkPrimary : textLightPrimary;
+  static Color muted(bool isDark) => isDark ? textDarkMuted : textLightMuted;
+  static Color border(bool isDark) => isDark ? darkBorder : lightBorder;
+  static Color pill(bool isDark) => isDark ? darkPillInactive : lightPillInactive;
+  static Color surface(bool isDark) => isDark ? darkSurface : lightSurface;
+  static Color surfaceAlt(bool isDark) => isDark ? darkBackground : lightBackground;
+  static Color roseInk(bool isDark) => isDark ? roseTextDark : roseTextLight;
+
   // Text on the green cockpit header
   static const Color onCockpit = Color(0xFFFFFFFF);
   static const Color onCockpitMuted = Color(0xD9FFFFFF); // white 85%
 
   static const Color textLightSecondary = Color(0xFF94A89D);
+}
+
+/// `context.isDark` for the colour helpers above.
+extension DoloThemeContext on BuildContext {
+  bool get isDark => Theme.of(this).brightness == Brightness.dark;
 }

@@ -13,7 +13,7 @@ import '../widgets/transaction_feed_item.dart';
 import '../../../khata_1on1/presentation/screens/khata_detail_screen.dart';
 import '../../../groups/presentation/screens/group_detail_screen.dart';
 import '../../../expense/presentation/screens/add_expense_screen.dart';
-import '../../../settlement/presentation/screens/settle_up_sheet.dart';
+import '../../../settlement/presentation/screens/settle_up_picker.dart';
 import '../../../settlement/presentation/screens/profile_screen.dart';
 import '../../../settlement/presentation/screens/spends_screen.dart';
 import '../../../retention/data/retention_service.dart';
@@ -141,11 +141,7 @@ class HomeScreen extends ConsumerWidget {
                                   icon: Icons.handshake_outlined,
                                   label: 'Settle up',
                                   onTap: onSettleUpTap ??
-                                      () => SettleUpSheet.show(
-                                            context,
-                                            peerId: 'sheeda',
-                                            peerName: 'Sheeda',
-                                          ),
+                                      () => SettleUpPicker.show(context),
                                 ),
                                 QuickAction(
                                   icon: Icons.pie_chart_outline_rounded,

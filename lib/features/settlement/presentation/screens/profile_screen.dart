@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
+import '../../../../core/constants/app_typography.dart';
 import '../../presentation/providers/profile_provider.dart';
 import '../../../trash/presentation/screens/trash_screen.dart';
 import '../../../settings/presentation/screens/storage_sync_screen.dart';
@@ -32,71 +33,25 @@ class ProfileScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor:
           isDark ? AppColors.darkBackground : AppColors.lightBackground,
-      appBar: DoloAppBar(
+      // Editing lives on the profile card's pencil button.
+      appBar: const DoloAppBar(
         title: 'Profile & Pay Me QR',
         subtitle: 'Your details, QR and settings',
         automaticallyImplyLeading: false,
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: TextButton.icon(
-              onPressed: () => _navigateToEditProfile(context, ref),
-              style: TextButton.styleFrom(foregroundColor: AppColors.onCockpit),
-              icon: const Icon(Icons.edit_rounded, size: 16),
-              label: const Text('Edit'),
-            ),
-          ),
-        ],
       ),
       body: SingleChildScrollView(
         padding:
             const EdgeInsets.all(AppDimensions.screenHorizontalPadding),
         child: Column(
           children: [
-            // ── User Identity Card ────────────────────────────────────
-            _Card(
-              isDark: isDark,
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 30,
-                    backgroundColor: AppColors.mintSquircleBg,
-                    child: Text(
-                      avatarInitial,
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.mintTextLight,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name.isNotEmpty ? name : 'Your Name',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: isDark
-                                ? AppColors.textDarkPrimary
-                                : AppColors.textLightPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          phone.isNotEmpty ? phone : 'Add phone number',
-                          style: const TextStyle(
-                              color: AppColors.textLightMuted,
-                              fontSize: 14),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+            // ── Profile header ───────────────────────────────────────
+            _ProfileHero(
+              initials: _initials(name, fallback: avatarInitial),
+              name: name.trim().isNotEmpty && name.trim().toLowerCase() != 'you'
+                  ? name.trim()
+                  : 'Add your name',
+              phone: phone.isNotEmpty ? phone : 'Add your WhatsApp number',
+              onEdit: () => _navigateToEditProfile(context, ref),
             ),
             const SizedBox(height: 16),
 
@@ -115,7 +70,15 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  // QR Code generated from Raast ID
+                  // QR Code generated from Raast ID. Without one there is no
+                  // QR: a placeholder number would send friends' money to a
+                  // stranger.
+                  if (raastId.trim().isEmpty)
+                    _NoRaastId(
+                      isDark: isDark,
+                      onAdd: () => _navigateToEditProfile(context, ref),
+                    )
+                  else
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -126,9 +89,7 @@ class ProfileScreen extends ConsumerWidget {
                           color: AppColors.lightBorder, width: 1.5),
                     ),
                     child: QrImageView(
-                      data: raastId.isNotEmpty
-                          ? 'raast:$raastId'
-                          : 'raast:03001234567',
+                      data: 'raast:${raastId.trim()}',
                       version: QrVersions.auto,
                       size: 180,
                       backgroundColor: Colors.white,
@@ -146,9 +107,10 @@ class ProfileScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
+                  if (raastId.trim().isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text(
-                    'Raast ID: ${raastId.isNotEmpty ? raastId : "Not set"}',
+                    'Raast ID: $raastId',
                     style: const TextStyle(
                         fontWeight: FontWeight.w600,
                         color: AppColors.textLightMuted,
@@ -174,6 +136,7 @@ class ProfileScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
+                  ],
                 ],
               ),
             ),
@@ -545,6 +508,164 @@ class _Field extends StatelessWidget {
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      ),
+    );
+  }
+}
+
+// ─── Profile header and helpers ─────────────────────────────────────────────
+
+String _initials(String name, {required String fallback}) {
+  final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+  if (words.isEmpty || name.trim().toLowerCase() == 'you') return fallback;
+  return words.take(2).map((w) => w[0].toUpperCase()).join();
+}
+
+/// Green header card: avatar initials, name, number and an edit button.
+class _ProfileHero extends StatelessWidget {
+  const _ProfileHero({
+    required this.initials,
+    required this.name,
+    required this.phone,
+    required this.onEdit,
+  });
+
+  final String initials;
+  final String name;
+  final String phone;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = context.isDark;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppDimensions.cardRadius + 4),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [AppColors.darkCockpitGradientStart, AppColors.darkCockpitGradientEnd]
+              : const [AppColors.cockpitGradientStart, AppColors.cockpitGradientEnd],
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 68,
+            height: 68,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.6), width: 3),
+            ),
+            child: Text(
+              initials,
+              style: AppTypography.heroBalance.copyWith(
+                fontSize: 26,
+                letterSpacing: 0,
+                color: AppColors.cockpitGradientEnd,
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.screenTitle.copyWith(
+                    color: AppColors.onCockpit,
+                    fontSize: 21,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.phone_outlined,
+                        size: 14, color: AppColors.onCockpitMuted),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        phone,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.onCockpitMuted,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Edit profile',
+            onPressed: onEdit,
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.glassTriadBg,
+              foregroundColor: AppColors.onCockpit,
+            ),
+            icon: const Icon(Icons.edit_outlined, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown instead of the QR until a Raast ID is set.
+class _NoRaastId extends StatelessWidget {
+  const _NoRaastId({required this.isDark, required this.onAdd});
+  final bool isDark;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+      decoration: BoxDecoration(
+        color: AppColors.selectedFill(isDark),
+        borderRadius: BorderRadius.circular(AppDimensions.cardRadius),
+      ),
+      child: Column(
+        children: [
+          Icon(Icons.qr_code_2_rounded,
+              size: 44, color: AppColors.selectedInk(isDark)),
+          const SizedBox(height: 8),
+          Text(
+            'Add your Raast ID to get a QR',
+            textAlign: TextAlign.center,
+            style: AppTypography.cardTitle.copyWith(
+              color: AppColors.ink(isDark),
+              fontWeight: FontWeight.w800,
+              fontSize: 15,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Friends scan it to pay you straight to your account.',
+            textAlign: TextAlign.center,
+            style: AppTypography.caption
+                .copyWith(color: AppColors.muted(isDark), fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: onAdd,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Add Raast ID'),
+          ),
+        ],
       ),
     );
   }

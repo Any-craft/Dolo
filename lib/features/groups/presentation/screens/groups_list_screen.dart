@@ -26,7 +26,11 @@ class GroupsListScreen extends ConsumerWidget {
     if (!context.mounted) return;
     await GroupAuth.markPromptSeen();
     if (!context.mounted) return;
-    await showGroupSignInSheet(context, onContinueLocal: openNewGroup);
+    await showGroupSignInSheet(
+      context,
+      onContinueLocal: openNewGroup,
+      onSyncOn: openNewGroup,
+    );
   }
 
   @override
