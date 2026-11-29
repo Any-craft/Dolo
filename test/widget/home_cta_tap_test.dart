@@ -65,7 +65,7 @@ void main() {
     // 3. Verify Bottom Navigation to Groups
     await tester.tap(find.byIcon(Icons.group_rounded));
     await tester.pumpAndSettle();
-    expect(find.text('Hostel Gang'), findsOneWidget);
+    expect(find.text('No groups yet'), findsOneWidget);
 
     // 4. Verify Bottom Navigation to Profile
     await tester.tap(find.byIcon(Icons.person_rounded));

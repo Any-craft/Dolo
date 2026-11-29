@@ -11,12 +11,12 @@ class UserProfile {
   final String avatarInitials;
 
   const UserProfile({
-    this.name = 'Ali Raza',
-    this.phone = '03001234567',
-    this.raastId = '03001234567',
-    this.accountTitle = 'Ali Raza',
-    this.bankName = 'SadaPay',
-    this.avatarInitials = 'AL',
+    this.name = '',
+    this.phone = '',
+    this.raastId = '',
+    this.accountTitle = '',
+    this.bankName = '',
+    this.avatarInitials = '',
   });
 
   UserProfile copyWith({
@@ -49,12 +49,12 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
   UserProfileNotifier(this._db)
       : super(
           const UserProfile(
-            name: 'Ali Raza',
-            phone: '03001234567',
-            raastId: '03001234567',
-            accountTitle: 'Ali Raza',
-            bankName: 'SadaPay / Raast',
-            avatarInitials: 'AL',
+            name: '',
+            phone: '',
+            raastId: '',
+            accountTitle: '',
+            bankName: '',
+            avatarInitials: '',
           ),
         ) {
     _loadProfile();
@@ -71,12 +71,12 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
       );
       if (results.isNotEmpty) {
         final row = results.first;
-        final name = row['name'] as String? ?? 'Ali Raza';
+        final name = row['name'] as String? ?? '';
         final initials = name.length >= 2 ? name.substring(0, 2).toUpperCase() : 'AL';
         state = state.copyWith(
           name: name,
           phone: row['phone'] as String? ?? '',
-          raastId: row['raast_id'] as String? ?? '03001234567',
+          raastId: row['raast_id'] as String? ?? '',
           accountTitle: name,
           avatarInitials: initials,
         );
@@ -88,7 +88,7 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
     required String name,
     required String phone,
     required String raastId,
-    String bankName = 'SadaPay',
+    String bankName = '',
   }) async {
     final initials = name.length >= 2 ? name.substring(0, 2).toUpperCase() : 'AL';
     state = state.copyWith(

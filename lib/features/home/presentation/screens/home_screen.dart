@@ -14,6 +14,7 @@ import '../../../khata_1on1/presentation/screens/khata_detail_screen.dart';
 import '../../../groups/presentation/screens/group_detail_screen.dart';
 import '../../../expense/presentation/screens/add_expense_screen.dart';
 import '../../../settlement/presentation/screens/settle_up_picker.dart';
+import '../../../people/presentation/widgets/person_picker.dart';
 import '../../../settlement/presentation/screens/profile_screen.dart';
 import '../../../settlement/presentation/screens/spends_screen.dart';
 import '../../../retention/data/retention_service.dart';
@@ -138,22 +139,15 @@ class HomeScreen extends ConsumerWidget {
                                   onTap: openAddExpense,
                                 ),
                                 QuickAction(
+                                  icon: Icons.swap_horiz_rounded,
+                                  label: 'Lend/Borrow',
+                                  onTap: () => _openLendBorrow(context, ref),
+                                ),
+                                QuickAction(
                                   icon: Icons.handshake_outlined,
                                   label: 'Settle up',
                                   onTap: onSettleUpTap ??
                                       () => SettleUpPicker.show(context),
-                                ),
-                                QuickAction(
-                                  icon: Icons.pie_chart_outline_rounded,
-                                  label: 'Spends',
-                                  onTap: onSpendsTap ??
-                                      () => Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (_) =>
-                                                  const SpendsScreen(),
-                                            ),
-                                          ),
                                 ),
                                 QuickAction(
                                   icon: Icons.qr_code_2_rounded,
@@ -443,3 +437,21 @@ class _TrashSwipeBackground extends StatelessWidget {
   }
 }
 
+
+/// Lend / Borrow: pick (or add) a friend, then open their khata, where the
+/// "I lent" and "I borrowed" buttons log the money.
+Future<void> _openLendBorrow(BuildContext context, WidgetRef ref) async {
+  final person = await PersonPicker.pick(
+    context,
+    title: 'Lend or borrow with',
+    subtitle: 'Pick a friend, or add someone new.',
+  );
+  if (person == null || !context.mounted) return;
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => KhataDetailScreen(peerId: person.id, peerName: person.name),
+    ),
+  );
+  ref.invalidate(dashboardSummaryProvider);
+}

@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sqflite/sqflite.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/tables.dart';
 import '../../../home/presentation/providers/dashboard_provider.dart';
 import '../../domain/models/khata_timeline_entry.dart';
+import '../../../people/data/people_repository.dart';
 
 const String _selfId = 'user_self';
 
@@ -173,6 +173,7 @@ class KhataDetailNotifier extends StateNotifier<KhataState> {
         );
       }).toList();
 
+      if (!mounted) return; // screen closed while loading
       state = state.copyWith(
         peerName: name,
         peerPhone: phone,
@@ -181,7 +182,7 @@ class KhataDetailNotifier extends StateNotifier<KhataState> {
         isLoading: false,
       );
     } catch (_) {
-      state = state.copyWith(isLoading: false);
+      if (mounted) state = state.copyWith(isLoading: false);
     }
   }
 
@@ -206,19 +207,13 @@ class KhataDetailNotifier extends StateNotifier<KhataState> {
       final debtor = isLent ? peerId : _selfId;
       final now = DateTime.now().toIso8601String();
 
-      // Ensure peer contact row exists in SQLite contacts table
-      await db.insert(
-        DbTables.contacts,
-        {
-          'id': peerId,
-          'name': state.peerName,
-          'phone': state.peerPhone ?? '',
-          'raast_id': '',
-          'avatar_initials': state.peerInitials,
-          'is_shadow': 0,
-          'created_at': now,
-        },
-        conflictAlgorithm: ConflictAlgorithm.ignore,
+      // Make sure the peer has a contact row. (The old insert left out the
+      // required avatar_color, so it was silently skipped.)
+      await PeopleRepository.ensure(
+        db,
+        id: peerId,
+        name: state.peerName,
+        phone: state.peerPhone,
       );
 
       await db.transaction((txn) async {

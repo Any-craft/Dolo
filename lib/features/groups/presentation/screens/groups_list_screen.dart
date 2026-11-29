@@ -123,29 +123,15 @@ class GroupsListScreen extends ConsumerWidget {
                       const GroupSignInCard(),
                       const SizedBox(height: 16),
                       ...() {
-                        final groups = groupsAsync.valueOrNull ??
-                            const [
-                              GroupSummary(
-                                id: 'hostel_gang',
-                                name: 'Hostel Gang',
-                                cloudSynced: false,
-                                memberCount: 4,
-                                netBalance: -1850,
-                                simplifiedPayments: 2,
-                                membersLine: 'You, Sheeda, Kaptaan, Hamza',
-                                initials: 'HG',
-                              ),
-                              GroupSummary(
-                                id: 'trip_murree',
-                                name: 'Trip to Murree',
-                                cloudSynced: false,
-                                memberCount: 3,
-                                netBalance: 3200,
-                                simplifiedPayments: 1,
-                                membersLine: 'You, Bilal, Farhan',
-                                initials: 'TM',
-                              ),
-                            ];
+                        final groups = groupsAsync.valueOrNull ?? const <GroupSummary>[];
+                        if (groupsAsync.isLoading && groupsAsync.valueOrNull == null) {
+                          return const [
+                            Padding(
+                              padding: EdgeInsets.all(32),
+                              child: Center(child: CircularProgressIndicator()),
+                            ),
+                          ];
+                        }
 
                         if (groups.isEmpty) {
                           return [

@@ -5,6 +5,8 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../providers/group_detail_provider.dart';
+import '../../../people/data/people_repository.dart';
+import '../../../people/presentation/widgets/person_picker.dart';
 
 class MemberNicknameEntry {
   final String name;
@@ -13,12 +15,16 @@ class MemberNicknameEntry {
   String nickname;
   final bool isShadow;
 
+  /// The friend's contact id, when picked from People.
+  final String? contactId;
+
   MemberNicknameEntry({
     required this.name,
     required this.initials,
     required this.colorHex,
     required this.nickname,
     this.isShadow = false,
+    this.contactId,
   });
 }
 
@@ -30,28 +36,16 @@ class NewGroupScreen extends StatefulWidget {
 }
 
 class _NewGroupScreenState extends State<NewGroupScreen> {
-  final TextEditingController _groupNameController = TextEditingController(text: 'Hostel Gang');
+  final TextEditingController _groupNameController = TextEditingController();
   bool _isCreating = false;
 
+  // Starts with just you; friends are added from People.
   final List<MemberNicknameEntry> _members = [
     MemberNicknameEntry(
       name: 'You',
-      initials: 'AL',
-      colorHex: '#09121F',
-      nickname: 'Ali',
-    ),
-    MemberNicknameEntry(
-      name: 'Sheeda',
-      initials: 'SH',
-      colorHex: '#DDF7F2',
-      nickname: 'Sheeda',
-    ),
-    MemberNicknameEntry(
-      name: 'Hamza',
-      initials: 'HM',
-      colorHex: '#FFE4EA',
-      nickname: 'Kaptaan',
-      isShadow: true, // Module 18: Shadow member
+      initials: 'ME',
+      colorHex: '#12B76A',
+      nickname: 'You',
     ),
   ];
 
@@ -79,57 +73,31 @@ class _NewGroupScreenState extends State<NewGroupScreen> {
     } catch (_) {}
   }
 
-  void _showAddMemberDialog() {
-    final nameController = TextEditingController();
-    final nickController = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: const Text('Add Group Member'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(labelText: 'Friend Name / Contact'),
-              ),
-              TextField(
-                controller: nickController,
-                decoration: const InputDecoration(labelText: 'Group Nickname (e.g. Sheeda)'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final name = nameController.text.trim();
-                final nick = nickController.text.trim();
-                if (name.isNotEmpty) {
-                  final inits = name.length >= 2 ? name.substring(0, 2).toUpperCase() : name.toUpperCase();
-                  setState(() {
-                    _members.add(MemberNicknameEntry(
-                      name: name,
-                      initials: inits,
-                      colorHex: '#DDF7F2',
-                      nickname: nick.isEmpty ? name : nick,
-                      isShadow: true,
-                    ));
-                  });
-                  Navigator.pop(ctx);
-                }
-              },
-              child: const Text('Add'),
-            ),
-          ],
-        );
-      },
+  /// Adds a friend from People (or a new one). Their nickname can be
+  /// changed in the list afterwards.
+  Future<void> _showAddMemberDialog() async {
+    final person = await PersonPicker.pick(
+      context,
+      title: 'Add to group',
+      subtitle: 'Pick a friend, or add someone new.',
     );
+    if (person == null || !mounted) return;
+    if (_members.any((m) => m.contactId == person.id)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${person.name} is already in this group')),
+      );
+      return;
+    }
+    setState(() {
+      _members.add(MemberNicknameEntry(
+        name: person.name,
+        initials: person.initials,
+        colorHex: PeopleRepository.colorFor(person.name),
+        nickname: person.name,
+        isShadow: person.isShadow,
+        contactId: person.id,
+      ));
+    });
   }
 
   @override
@@ -225,6 +193,7 @@ class _NewGroupScreenState extends State<NewGroupScreen> {
                           color: isDark ? AppColors.textDarkPrimary : AppColors.textLightPrimary,
                         ),
                         decoration: InputDecoration(
+                          hintText: 'Group name (Hostel Gang, Flat 402...)',
                           enabledBorder: UnderlineInputBorder(
                             borderSide: BorderSide(
                               color: isDark ? AppColors.darkBorder : AppColors.cockpitGradientStart,
@@ -375,13 +344,15 @@ class _NewGroupScreenState extends State<NewGroupScreen> {
     try {
       final myEntry = _members.firstWhere(
         (m) => m.name == 'You',
-        orElse: () => MemberNicknameEntry(name: 'You', initials: 'ME', colorHex: '#09121F', nickname: 'Ali'),
+        orElse: () => MemberNicknameEntry(name: 'You', initials: 'ME', colorHex: '#12B76A', nickname: 'You'),
       );
 
       final inputs = <GroupMemberInput>[];
       for (final m in _members) {
         if (m.name == 'You') continue;
-        final contactId = 'c_${m.name.toLowerCase().replaceAll(RegExp(r'\s+'), '_')}';
+        // Use the real contact; the name-based id is only a fallback.
+        final contactId = m.contactId ??
+            'c_${m.name.toLowerCase().replaceAll(RegExp(r'\s+'), '_')}';
         inputs.add(GroupMemberInput(
           contactId: contactId,
           nickname: m.nickname,

@@ -5,63 +5,39 @@ import 'package:dolo/features/groups/presentation/screens/group_detail_screen.da
 import 'package:dolo/features/groups/presentation/screens/new_group_screen.dart';
 
 void main() {
-  testWidgets('GroupDetailScreen renders cockpit, simplified debt banner, tabs and actions', (WidgetTester tester) async {
+  testWidgets('GroupDetailScreen shows tabs, actions and Add expense', (tester) async {
     await tester.pumpWidget(
       const ProviderScope(
-        child: MaterialApp(
-          home: GroupDetailScreen(groupId: 'hostel_gang'),
-        ),
+        child: MaterialApp(home: GroupDetailScreen(groupId: 'missing_group')),
       ),
     );
-
     await tester.pumpAndSettle();
 
-    // Verify Title & Members
-    expect(find.text('Hostel Gang'), findsOneWidget);
-    expect(find.text('You, Sheeda, Kaptaan, Hamza'), findsOneWidget);
+    // No sample data any more: an unknown group shows an empty screen.
+    expect(find.text('Hostel Gang'), findsNothing);
 
-    // Verify Net Standing Card
-    expect(find.text('YOU OWE'), findsOneWidget);
-
-    // Verify Module 13 Simplified Debt Banner
-    expect(find.text('Simplified: 2 payments settle the whole group.'), findsOneWidget);
-
-    // Verify Tabs
     expect(find.text('Expenses'), findsOneWidget);
     expect(find.text('Balances'), findsOneWidget);
     expect(find.text('Members'), findsOneWidget);
-
-    // Verify CTAs
-    expect(find.text('Clear all dues, Rs 1,850'), findsOneWidget);
     expect(find.text('Remind on WhatsApp'), findsOneWidget);
+    expect(find.byKey(const ValueKey('group_add_expense')), findsOneWidget);
   });
 
-  testWidgets('NewGroupScreen renders group name input, nicknames, shadow badge and CTA', (WidgetTester tester) async {
+  testWidgets('NewGroupScreen starts empty with just you', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        home: NewGroupScreen(),
-      ),
+      const ProviderScope(child: MaterialApp(home: NewGroupScreen())),
     );
-
     await tester.pumpAndSettle();
 
-    // Verify Title & Subtitle
     expect(find.text('New group'), findsOneWidget);
-    expect(find.text('Name it and set nicknames.'), findsOneWidget);
-
-    // Verify Labels
     expect(find.text('GROUP NAME'), findsOneWidget);
     expect(find.text('MEMBERS AND NICKNAMES'), findsOneWidget);
+    expect(find.text('Group name (Hostel Gang, Flat 402...)'), findsOneWidget);
 
-    // Verify Nicknames
-    expect(find.text('Ali'), findsOneWidget);
-    expect(find.text('Sheeda'), findsWidgets);
-    expect(find.text('Kaptaan'), findsOneWidget);
+    // No pre-filled friends.
+    expect(find.text('Sheeda'), findsNothing);
+    expect(find.text('Kaptaan'), findsNothing);
 
-    // Verify Module 18 Shadow Member Tag
-    expect(find.text('Shadow'), findsOneWidget);
-
-    // Verify CTAs
     expect(find.text('+ Invite via WhatsApp'), findsOneWidget);
     expect(find.text('Create group'), findsOneWidget);
   });

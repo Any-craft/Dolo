@@ -131,29 +131,6 @@ class GroupRepository {
   factory GroupRepository([Ref? ref]) => ref == null ? instance : GroupRepository._(ref);
 
   Future<List<GroupSummary>> listGroups() async {
-    const fallback = [
-      GroupSummary(
-        id: 'hostel_gang',
-        name: 'Hostel Gang',
-        cloudSynced: false,
-        memberCount: 4,
-        netBalance: -1850,
-        simplifiedPayments: 2,
-        membersLine: 'You, Sheeda, Kaptaan, Hamza',
-        initials: 'HG',
-      ),
-      GroupSummary(
-        id: 'trip_murree',
-        name: 'Trip to Murree',
-        cloudSynced: false,
-        memberCount: 3,
-        netBalance: 3200,
-        simplifiedPayments: 1,
-        membersLine: 'You, Bilal, Farhan',
-        initials: 'TM',
-      ),
-    ];
-
     try {
       final db = await AppDatabase.instance.database;
       final groupRows = await db.rawQuery('''
@@ -164,7 +141,7 @@ class GroupRepository {
       ''');
 
       if (groupRows.isEmpty) {
-        return fallback;
+        return const [];
       }
 
       final list = <GroupSummary>[];
@@ -229,7 +206,7 @@ class GroupRepository {
       }
       return list;
     } catch (_) {
-      return fallback;
+      return const [];
     }
   }
 
@@ -339,70 +316,6 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
   }
 
   static GroupDetailState _initialState(String groupId) {
-    if (groupId == 'hostel_gang') {
-      return const GroupDetailState(
-        groupId: 'hostel_gang',
-        groupName: 'Hostel Gang',
-        membersLine: 'You, Sheeda, Kaptaan, Hamza',
-        yourNetBalance: -1850,
-        activeTab: 'Expenses',
-        simplifiedPaymentCount: 2,
-        expenses: [
-          GroupExpenseItem(
-            id: '1',
-            title: 'Dinner',
-            categoryTag: 'FD',
-            subtitle: 'Paid by Sheeda, Equal',
-            yourShare: -900,
-          ),
-          GroupExpenseItem(
-            id: '2',
-            title: 'Hostel dues',
-            categoryTag: 'HS',
-            subtitle: 'Paid by Kaptaan, Exact',
-            yourShare: -700,
-          ),
-          GroupExpenseItem(
-            id: '3',
-            title: 'Printouts',
-            categoryTag: 'PR',
-            subtitle: 'Paid by Hamza, Percent',
-            yourShare: -250,
-          ),
-        ],
-        members: [
-          GroupMemberDisplay(
-            id: 'user_self',
-            name: 'You',
-            nickname: 'Ali',
-            initials: 'AL',
-            netBalance: -1850,
-          ),
-          GroupMemberDisplay(
-            id: 'sheeda',
-            name: 'Sheeda',
-            nickname: 'Sheeda',
-            initials: 'SH',
-            netBalance: 1200,
-          ),
-          GroupMemberDisplay(
-            id: 'kaptaan',
-            name: 'Kaptaan',
-            nickname: 'Kaptaan',
-            initials: 'KP',
-            netBalance: 700,
-          ),
-          GroupMemberDisplay(
-            id: 'hamza',
-            name: 'Hamza',
-            nickname: 'Hamza',
-            initials: 'HM',
-            netBalance: -50,
-            isShadow: true,
-          ),
-        ],
-      );
-    }
     return GroupDetailState(
       groupId: groupId,
       groupName: '',
@@ -426,7 +339,7 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
         whereArgs: [groupId],
         limit: 1,
       );
-      if (gRows.isEmpty) return; // Retain fallback / mock state
+      if (gRows.isEmpty) return; // Group not found: keep the empty state
 
       final g = gRows.first;
       final groupName = (g['name'] as String?) ?? '';
