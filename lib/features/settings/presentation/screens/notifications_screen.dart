@@ -8,6 +8,8 @@ import 'package:dolo/core/constants/app_typography.dart';
 import 'package:dolo/core/constants/reminder_tones.dart';
 import 'package:dolo/core/database/app_database.dart';
 import 'package:dolo/core/database/tables.dart';
+import 'package:dolo/core/notifications/notification_service.dart';
+import 'package:dolo/core/notifications/reminder_scheduler.dart';
 
 // ───────────────────────── Keys & defaults ─────────────────────────
 
@@ -146,6 +148,8 @@ class ReminderSettingsNotifier
     state = AsyncValue.data(next);
     try {
       await _persist(key, value);
+      // Reschedule the phone reminder with the new settings.
+      ReminderScheduler.refresh();
       return true;
     } catch (_) {
       if (mounted) state = AsyncValue.data(previous);
@@ -323,8 +327,24 @@ class NotificationsScreen extends ConsumerWidget {
                         style: AppTypography.caption.copyWith(color: muted),
                       ),
                       value: on,
-                      onChanged: (v) =>
-                          _run(context, () => notifier.setRemindersEnabled(v)),
+                      onChanged: (v) => _run(context, () async {
+                        // Ask for notification permission the first time
+                        // reminders are turned on (not at app launch).
+                        if (v && NotificationService.instance.isSupported) {
+                          final allowed = await NotificationService.instance
+                              .requestPermission();
+                          if (!allowed && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Notifications are off for Dolo. Turn them on in your phone settings to get reminders.',
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                        return notifier.setRemindersEnabled(v);
+                      }),
                     ),
                     if (on) ...[
                       Divider(height: 1, color: border),

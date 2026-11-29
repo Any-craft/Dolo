@@ -7,6 +7,7 @@ import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/providers/app_icon_provider.dart';
 import '../../../../core/theme/theme_switch.dart';
+import '../../../notifications/presentation/widgets/notification_bell.dart';
 
 /// Green top section of Home: greeting, theme switch, profile shortcut and
 /// the net balance. The get/give card sits just below it (HomeSummaryCard).
@@ -63,7 +64,9 @@ class DarkCockpitHeader extends ConsumerWidget {
                   ),
                 ),
                 const ThemeSwitch(),
-                const SizedBox(width: 10),
+                const SizedBox(width: 6),
+                const NotificationBell(),
+                const SizedBox(width: 6),
                 Semantics(
                   button: true,
                   label: 'Profile',

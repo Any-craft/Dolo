@@ -4,7 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/app_settings_store.dart';
 import '../../../core/database/tables.dart';
+import '../../../core/notifications/notification_service.dart';
+import '../../../core/notifications/reminder_scheduler.dart';
 import '../../home/presentation/providers/dashboard_provider.dart';
+import '../../notifications/presentation/providers/notifications_provider.dart';
+import '../../notifications/presentation/screens/notifications_inbox_screen.dart';
 import '../../navigation/main_scaffold.dart';
 import 'screens/splash_screen.dart';
 import 'screens/welcome_screen.dart';
@@ -23,9 +27,55 @@ class AppStartGate extends ConsumerStatefulWidget {
   ConsumerState<AppStartGate> createState() => _AppStartGateState();
 }
 
-class _AppStartGateState extends ConsumerState<AppStartGate> {
+class _AppStartGateState extends ConsumerState<AppStartGate>
+    with WidgetsBindingObserver {
   _Phase _phase = _Phase.splash;
   late final Future<bool> _needsWelcome = _checkNeedsWelcome();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService.instance.tapped.addListener(_onNotificationTapped);
+    NotificationService.instance.init();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    NotificationService.instance.tapped.removeListener(_onNotificationTapped);
+    super.dispose();
+  }
+
+  // Coming back to the app: look for new activity and refresh the reminder.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _phase == _Phase.home) {
+      _refreshNotifications();
+    }
+  }
+
+  void _refreshNotifications() {
+    refreshInbox(ref);
+    ReminderScheduler.refresh();
+  }
+
+  // A tapped notification opens the inbox once the main screen is up.
+  void _onNotificationTapped() {
+    if (NotificationService.instance.tapped.value == null) return;
+    if (_phase != _Phase.home || !mounted) return;
+    NotificationService.instance.tapped.value = null;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const NotificationsInboxScreen()),
+    );
+  }
+
+  void _enterHome() {
+    setState(() => _phase = _Phase.home);
+    _refreshNotifications();
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _onNotificationTapped());
+  }
 
   /// First run = the welcome flow was never finished and the user never set
   /// a name (people who already set one in Profile skip it).
@@ -59,18 +109,28 @@ class _AppStartGateState extends ConsumerState<AppStartGate> {
   Future<void> _afterSplash() async {
     final needsWelcome = await _needsWelcome;
     if (!mounted) return;
-    setState(() => _phase = needsWelcome ? _Phase.welcome : _Phase.home);
+    if (needsWelcome) {
+      setState(() => _phase = _Phase.welcome);
+    } else {
+      _enterHome();
+    }
   }
 
   Future<void> _afterWelcome() async {
     await _markDone();
     // Home greets the user by the name they just entered.
     ref.invalidate(dashboardSummaryProvider);
-    if (mounted) setState(() => _phase = _Phase.home);
+    if (mounted) _enterHome();
   }
 
   @override
   Widget build(BuildContext context) {
+    // Balances changed (expense saved, settled, synced): update the reminder
+    // text and look for inbox items.
+    ref.listen(dashboardSummaryProvider, (_, next) {
+      if (next.hasValue && _phase == _Phase.home) _refreshNotifications();
+    });
+
     final Widget child = switch (_phase) {
       _Phase.splash => SplashScreen(
           key: const ValueKey('splash'),
