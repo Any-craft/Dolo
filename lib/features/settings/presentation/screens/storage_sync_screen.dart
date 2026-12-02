@@ -407,6 +407,10 @@ class _StorageSyncScreenState extends State<StorageSyncScreen> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      _AccountRow(
+                        onChanged: () => setState(() {}),
+                      ),
                       const SizedBox(height: 16),
                       Row(
                         children: [
@@ -559,6 +563,72 @@ class _ChoiceGroup extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Who is signed in for group sync, with sign in / sign out.
+class _AccountRow extends StatelessWidget {
+  const _AccountRow({required this.onChanged});
+  final VoidCallback onChanged;
+
+  Future<void> _confirmSignOut(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign out of group sync?'),
+        content: const Text(
+          'Your shared groups stay on this phone but stop syncing until you '
+          'sign in again. Personal khatas are not affected.',
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Sign out')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await SyncService.instance.signOut();
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = context.isDark;
+    final email = SyncService.instance.currentEmail;
+    final signedIn = SyncService.instance.currentUserId != null;
+    return Row(
+      children: [
+        Icon(signedIn ? Icons.account_circle_rounded : Icons.no_accounts_outlined,
+            color: AppColors.selectedInk(isDark)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            signedIn ? (email ?? 'Signed in') : 'Not signed in',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.cardTitle.copyWith(
+              color: AppColors.ink(isDark),
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+            ),
+          ),
+        ),
+        TextButton(
+          key: const ValueKey('account_action'),
+          onPressed: signedIn
+              ? () => _confirmSignOut(context)
+              : () async {
+                  await signInForGroups(context);
+                  onChanged();
+                },
+          child: Text(signedIn ? 'Sign out' : 'Sign in with Google'),
         ),
       ],
     );

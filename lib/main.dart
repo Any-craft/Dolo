@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app.dart';
 import 'core/config/app_config.dart';
+import 'core/sync/sync_service.dart';
 import 'core/providers/appearance_provider.dart';
 
 void main() async {
@@ -28,6 +29,9 @@ void main() async {
         url: AppConfig.supabaseUrl,
         anonKey: AppConfig.supabaseAnonKey,
       );
+      // Remember who is signed in (Google), including after the web
+      // sign-in redirect comes back.
+      SyncService.instance.listenForAuthChanges();
     } catch (e) {
       debugPrint('Supabase init skipped (offline mode): $e');
     }

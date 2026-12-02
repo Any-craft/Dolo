@@ -31,6 +31,25 @@ class AppConfig {
     }
   }
 
+  /// Google OAuth "Web application" client ID (from Google Cloud Console).
+  /// Needed for Google sign-in on Android and iOS. Not a secret.
+  static String get googleWebClientId {
+    try {
+      return dotenv.env['GOOGLE_WEB_CLIENT_ID']?.trim() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Google OAuth iOS client ID. Only needed for the iOS app.
+  static String get googleIosClientId {
+    try {
+      return dotenv.env['GOOGLE_IOS_CLIENT_ID']?.trim() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// Current environment name
   static String get environment {
     try {

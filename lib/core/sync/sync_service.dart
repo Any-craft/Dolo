@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
 import '../database/app_database.dart';
 import '../database/tables.dart';
+import 'group_cloud.dart';
 
 class SyncResult {
   final bool success;
@@ -25,7 +27,8 @@ class SyncService {
   SyncService._();
 
   static const String supabaseUserIdKey = 'supabase_user_id';
-  Future<String?>? _inFlight;
+  Future<GoogleSignInResult>? _inFlight;
+  bool _googleReady = false;
 
   bool get isConfigured {
     final url = AppConfig.supabaseUrl;
@@ -45,31 +48,128 @@ class SyncService {
     }
   }
 
-  /// Call ONLY when the user creates or joins a cloud group.
-  /// Private 1-on-1 khata flows must never call this.
-  Future<String?> ensureAnonymousSession() {
-    return _inFlight ??= _ensure().whenComplete(() => _inFlight = null);
+  // ── Google sign-in (only for shared groups) ─────────────────────────────
+  //
+  // Personal khatas never need an account. Sign-in is asked for only when
+  // someone shares or joins a group. The account is a Google account, so it
+  // comes back after reinstalling or changing phones.
+
+  /// The signed-in Supabase user, if any.
+  String? get currentUserId => _client?.auth.currentUser?.id;
+
+  /// The signed-in Google email, for display.
+  String? get currentEmail => _client?.auth.currentUser?.email;
+
+  /// Keeps the saved user id in step with Supabase's session (including the
+  /// web flow, which finishes after Google redirects back). Call once at
+  /// startup, after Supabase.initialize.
+  void listenForAuthChanges() {
+    final client = _client;
+    if (client == null) return;
+    final existing = client.auth.currentUser;
+    if (existing != null) _saveUserId(existing.id);
+    client.auth.onAuthStateChange.listen((data) {
+      final user = data.session?.user;
+      if (user != null) {
+        _saveUserId(user.id);
+      } else if (data.event == AuthChangeEvent.signedOut) {
+        _clearUserId();
+      }
+    });
   }
 
-  Future<String?> _ensure() async {
-    try {
-      final client = _client;
-      if (client == null) return null;
+  /// Signs in with Google. Call ONLY when the user shares or joins a group;
+  /// private 1-on-1 khata flows must never call this.
+  Future<GoogleSignInResult> signInWithGoogle() {
+    return _inFlight ??= _signIn().whenComplete(() => _inFlight = null);
+  }
 
-      var user = client.auth.currentUser;
-      if (user == null) {
-        final response = await client.auth.signInAnonymously();
-        user = response.user;
-      }
-      if (user == null) return null;
-
-      await _saveUserId(user.id);
-      return user.id;
-    } on AuthException {
-      return null;
-    } catch (_) {
-      return null;
+  Future<GoogleSignInResult> _signIn() async {
+    final client = _client;
+    if (client == null || !isConfigured) {
+      return const GoogleSignInResult.failed('Group sync is not set up in this build.');
     }
+    final existing = client.auth.currentUser;
+    if (existing != null) {
+      await _saveUserId(existing.id);
+      return GoogleSignInResult.signedIn(existing.id);
+    }
+
+    try {
+      if (kIsWeb) {
+        // Web: Google's page opens, then sends the browser back to Dolo,
+        // where listenForAuthChanges picks up the session.
+        await client.auth.signInWithOAuth(
+          OAuthProvider.google,
+          redirectTo: Uri.base.origin,
+        );
+        return const GoogleSignInResult.redirecting();
+      }
+
+      final webClientId = AppConfig.googleWebClientId;
+      if (webClientId.isEmpty) {
+        return const GoogleSignInResult.failed(
+            'Google sign-in is not set up in this build yet.');
+      }
+      if (!_googleReady) {
+        await GoogleSignIn.instance.initialize(
+          serverClientId: webClientId,
+          clientId: AppConfig.googleIosClientId.isEmpty
+              ? null
+              : AppConfig.googleIosClientId,
+        );
+        _googleReady = true;
+      }
+      final account = await GoogleSignIn.instance.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null) {
+        return const GoogleSignInResult.failed("Google didn't confirm the account. Try again.");
+      }
+      final res = await client.auth.signInWithIdToken(
+        provider: OAuthProvider.google,
+        idToken: idToken,
+      );
+      final user = res.user;
+      if (user == null) {
+        return const GoogleSignInResult.failed("Couldn't sign in. Try again.");
+      }
+      await _saveUserId(user.id);
+      return GoogleSignInResult.signedIn(user.id);
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        return const GoogleSignInResult.cancelled();
+      }
+      debugPrint('Google sign-in failed: ${e.code} ${e.description}');
+      return const GoogleSignInResult.failed("Couldn't sign in with Google. Try again.");
+    } on AuthException catch (e) {
+      debugPrint('Supabase sign-in failed: ${e.message}');
+      return const GoogleSignInResult.failed("Couldn't sign in. Check your internet and try again.");
+    } catch (e) {
+      debugPrint('Sign-in failed: $e');
+      return const GoogleSignInResult.failed("Couldn't sign in. Check your internet and try again.");
+    }
+  }
+
+  /// Signs out of group sync. Shared groups stay on this phone but stop
+  /// syncing until you sign in again.
+  Future<void> signOut() async {
+    try {
+      await _client?.auth.signOut();
+    } catch (_) {}
+    if (!kIsWeb && _googleReady) {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+    }
+    await _clearUserId();
+  }
+
+  Future<void> _clearUserId() async {
+    try {
+      final db = await AppDatabase.instance.database;
+      await db.delete(DbTables.appSettings,
+          where: 'key = ?', whereArgs: [supabaseUserIdKey]);
+    } catch (_) {}
   }
 
   /// Local-only check. Returns the saved Supabase user id if available.
@@ -154,14 +254,16 @@ class SyncService {
           payload = {'raw': payloadRaw};
         }
 
-        // Upsert into Supabase
+        // Insert, skipping events the server already has. A plain upsert
+        // would need update permission, which the members-only rules
+        // deliberately don't give (the journal is append-only).
         await client.from(remoteTable).upsert({
           'event_id': eventId,
           'group_id': groupId,
           'event_type': eventType,
           'payload': payload,
           'created_at': createdAt,
-        }, onConflict: 'event_id');
+        }, onConflict: 'event_id', ignoreDuplicates: true);
 
         // Mark local entry as synced
         await db.update(
@@ -174,7 +276,21 @@ class SyncService {
         syncedCount++;
       }
 
-      // 3. Pull other members' events for the shared groups on this device.
+      // 3. Keep member lists in step: upload friends without Dolo that were
+      //    added here, then download everyone's names. Best effort, so a
+      //    missing Phase 2 function never blocks expenses from syncing.
+      try {
+        final shared = await db.query(DbTables.groups,
+            columns: ['id'], where: 'cloud_synced = 1');
+        for (final g in shared) {
+          await GroupCloud.pushOfflineMembers(g['id'] as String);
+        }
+        await GroupCloud.pullMembers();
+      } catch (e) {
+        debugPrint('Member sync skipped: $e');
+      }
+
+      // 4. Pull other members' events for the shared groups on this device.
       final pulledCount = await _pullRemoteEvents(client, db);
 
       if (syncedCount == 0 && pulledCount == 0) {
@@ -312,8 +428,11 @@ class SyncService {
     for (final id in {payerId, ...splits.map((s) => s['contact_id']?.toString())}) {
       if (id == null || id == _selfId) continue;
       await txn.rawInsert(
-        'INSERT OR IGNORE INTO contacts (id, name, avatar_initials, is_shadow, created_at) '
-        'VALUES (?, ?, ?, 0, ?)',
+        // avatar_color is required; without it INSERT OR IGNORE silently
+        // skipped the row. The member sync replaces this placeholder name.
+        'INSERT OR IGNORE INTO contacts '
+        '(id, name, phone, raast_id, avatar_initials, avatar_color, is_shadow, created_at) '
+        "VALUES (?, ?, '', '', ?, '#94A89D', 0, ?)",
         [id, 'Group member', 'GM', DateTime.now().toIso8601String()],
       );
     }
@@ -413,4 +532,34 @@ class SyncService {
       debugPrint('Error recording group sync event: $e');
     }
   }
+}
+
+/// Outcome of [SyncService.signInWithGoogle].
+class GoogleSignInResult {
+  const GoogleSignInResult.signedIn(this.userId)
+      : error = null,
+        cancelled = false,
+        redirecting = false;
+  const GoogleSignInResult.failed(this.error)
+      : userId = null,
+        cancelled = false,
+        redirecting = false;
+  const GoogleSignInResult.cancelled()
+      : userId = null,
+        error = null,
+        cancelled = true,
+        redirecting = false;
+
+  /// Web only: the browser is going to Google and will come back signed in.
+  const GoogleSignInResult.redirecting()
+      : userId = null,
+        error = null,
+        cancelled = false,
+        redirecting = true;
+
+  final String? userId;
+  final String? error;
+  final bool cancelled;
+  final bool redirecting;
+  bool get ok => userId != null;
 }

@@ -9,12 +9,10 @@ import '../../../../core/sync/sync_service.dart';
 class GroupAuth {
   GroupAuth._();
 
-  /// Silently creates (or reuses) the anonymous Supabase session.
-  /// Returns true when a session exists.
-  static Future<bool> signInWithGoogle() async {
-    final uid = await SyncService.instance.ensureAnonymousSession();
-    return uid != null;
-  }
+  /// Signs in with Google (or reuses the existing session).
+  /// Returns true when signed in.
+  static Future<bool> signInWithGoogle() async =>
+      (await SyncService.instance.signInWithGoogle()).ok;
 
   static const String promptSeenKey = 'group_signin_prompt_seen';
 
@@ -28,24 +26,27 @@ class GroupAuth {
   }
 }
 
-/// Sign-in is currently anonymous (no Google account), so the UI talks about
-/// turning on group sync rather than signing in with Google.
-Future<bool> _turnOnSync(BuildContext context) async {
-  final ok = await GroupAuth.signInWithGoogle();
-  if (!context.mounted) return ok;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? 'Group sync is on. Friends in your groups will see the same balances.'
-              : "Couldn't turn on group sync. Check your internet and try again.",
-        ),
-      ),
-    );
-  return ok;
+/// Signs in with Google and tells the user how it went. Returns true when
+/// signed in. Used by the Groups card, the sign-in sheet, Invite and Join.
+Future<bool> signInForGroups(BuildContext context) async {
+  final result = await SyncService.instance.signInWithGoogle();
+  if (!context.mounted) return result.ok;
+  final String? message = result.ok
+      ? 'Signed in. Your shared groups now sync with friends.'
+      : result.redirecting
+          ? 'Opening Google sign-in...'
+          : result.cancelled
+              ? null
+              : result.error;
+  if (message != null) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+  return result.ok;
 }
+
+Future<bool> _turnOnSync(BuildContext context) => signInForGroups(context);
 
 /// Card at the top of the Groups list. Once sync is on it shrinks to a
 /// one-line status.
@@ -57,7 +58,7 @@ class GroupSignInCard extends StatefulWidget {
 }
 
 class _GroupSignInCardState extends State<GroupSignInCard> {
-  late Future<String?> _userId = SyncService.instance.storedUserId();
+  late Future<String?> _userId = Future.value(SyncService.instance.currentUserId);
 
   @override
   Widget build(BuildContext context) {
@@ -74,12 +75,18 @@ class _GroupSignInCardState extends State<GroupSignInCard> {
               Icon(Icons.cloud_done_outlined,
                   size: 18, color: AppColors.selectedInk(isDark)),
               const SizedBox(width: 8),
-              Text(
-                'Group sync is on',
-                style: AppTypography.caption.copyWith(
-                  color: AppColors.selectedInk(isDark),
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
+              Expanded(
+                child: Text(
+                  SyncService.instance.currentEmail == null
+                      ? 'Group sync is on'
+                      : 'Group sync is on · ${SyncService.instance.currentEmail}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.selectedInk(isDark),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
                 ),
               ),
             ],
@@ -120,13 +127,13 @@ class _GroupSignInCardState extends State<GroupSignInCard> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Turn on group sync so everyone in a group sees the same balances on their own phone.',
+            'Sign in with Google so everyone in a group sees the same balances on their own phone.',
             style: AppTypography.caption.copyWith(color: muted, fontSize: 13),
           ),
           const SizedBox(height: 12),
           _SyncButton(onPressed: () async {
             if (await _turnOnSync(context) && mounted) {
-              setState(() => _userId = SyncService.instance.storedUserId());
+              setState(() => _userId = Future.value(SyncService.instance.currentUserId));
             }
           }),
         ],
@@ -188,12 +195,12 @@ Future<void> showGroupSignInSheet(
               ),
               const SizedBox(height: 6),
               Text(
-                'Turning on group sync lets everyone in the group add expenses and see the same totals. No account or password needed.',
+                'Sign in with your Google account so everyone in the group can add expenses and see the same totals. Only needed for shared groups.',
                 style: AppTypography.caption.copyWith(color: muted, fontSize: 14),
               ),
               const SizedBox(height: 18),
               point(Icons.people_alt_outlined, 'Friends see expenses as you add them'),
-              point(Icons.wifi_rounded, 'Needs internet only when syncing'),
+              point(Icons.phonelink_rounded, 'Your groups come back if you change phones'),
               point(Icons.lock_outline_rounded, 'Personal khatas still never leave this phone'),
               const SizedBox(height: 8),
               _SyncButton(onPressed: () async {
@@ -246,9 +253,9 @@ class _SyncButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
           ),
         ),
-        icon: const Icon(Icons.cloud_sync_outlined, size: 20),
+        icon: const Icon(Icons.login_rounded, size: 20),
         label: Text(
-          'Turn on group sync',
+          'Continue with Google',
           style: AppTypography.cardTitle.copyWith(
             fontWeight: FontWeight.w700,
             fontSize: 15,

@@ -7,6 +7,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../providers/group_detail_provider.dart';
+import '../widgets/invite_sheet.dart';
 import '../../../expense/presentation/providers/add_expense_provider.dart';
 import '../../../expense/presentation/screens/add_expense_screen.dart';
 
@@ -105,11 +106,25 @@ class GroupDetailScreen extends ConsumerWidget {
                           Text(
                             state.membersLine,
                             style: AppTypography.caption.copyWith(
-                              color: AppColors.textDarkMuted,
+                              color: AppColors.onCockpitMuted,
                               fontSize: 13,
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('group_invite'),
+                      tooltip: 'Invite friends',
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppColors.glassTriadBg,
+                        foregroundColor: AppColors.onCockpit,
+                      ),
+                      icon: const Icon(Icons.person_add_alt_1_rounded),
+                      onPressed: () => InviteSheet.show(
+                        context,
+                        groupId: groupId,
+                        groupName: state.groupName,
                       ),
                     ),
                   ],

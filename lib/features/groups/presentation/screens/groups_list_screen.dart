@@ -7,6 +7,7 @@ import '../../../../core/constants/app_typography.dart';
 import '../providers/group_detail_provider.dart';
 import 'group_detail_screen.dart';
 import 'new_group_screen.dart';
+import 'join_group_screen.dart';
 import '../widgets/group_sign_in.dart';
 
 class GroupsListScreen extends ConsumerWidget {
@@ -84,6 +85,29 @@ class GroupsListScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 12),
+                    InkWell(
+                      key: const ValueKey('groups_join'),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const JoinGroupScreen()),
+                      ),
+                      borderRadius: BorderRadius.circular(AppDimensions.pillRadius),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.glassTriadBg,
+                          border: Border.all(color: AppColors.glassTriadBorder),
+                          borderRadius: BorderRadius.circular(AppDimensions.pillRadius),
+                        ),
+                        child: Text(
+                          'Join',
+                          style: AppTypography.caption.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     InkWell(
                       onTap: () => _onNewGroup(context),
                       borderRadius: BorderRadius.circular(AppDimensions.pillRadius),

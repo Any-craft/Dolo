@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/algorithms/debt_simplifier.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/tables.dart';
+import '../../../../core/sync/group_cloud.dart';
 import '../../../../core/sync/sync_service.dart';
 import '../../../home/presentation/providers/dashboard_provider.dart';
 import '../../domain/models/group_expense_item.dart';
@@ -277,23 +277,14 @@ class GroupRepository {
       }
     });
 
-    // Cloud step (best effort if signed in)
+    // Cloud step (best effort if group sync is on): create the shared group
+    // and upload its offline members. Otherwise it is shared later from
+    // the group's Invite button.
     try {
       final uid = await SyncService.instance.storedUserId();
       if (uid != null) {
-        await Supabase.instance.client.rpc('create_group', params: {
-          'gid': groupId,
-          'gname': groupName,
-          'gicon': icon,
-          'nick': myNick,
-        }).timeout(const Duration(seconds: 10));
-
-        await db.update(
-          DbTables.groups,
-          {'cloud_synced': 1},
-          where: 'id = ?',
-          whereArgs: [groupId],
-        );
+        await GroupCloud.ensureShared(groupId)
+            .timeout(const Duration(seconds: 15));
       }
     } catch (_) {
       // Cloud sync can be retried later
