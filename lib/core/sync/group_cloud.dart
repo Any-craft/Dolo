@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../contacts/contact_merge.dart';
 import '../database/app_database.dart';
 import '../database/tables.dart';
 import 'sync_service.dart';
@@ -213,10 +214,14 @@ class GroupCloud {
     final db = await AppDatabase.instance.database;
     var added = 0;
     await db.transaction((txn) async {
+      // Offline friends already merged into a real account stay merged,
+      // even though their old row is still in the cloud member list.
+      final merged = await ContactMerge.mergedIds(txn);
       for (final m in rows) {
         final gid = m['group_id'] as String;
         final userId = m['user_id'] as String?;
         final rawId = m['contact_id'] as String;
+        if (merged.contains(rawId)) continue;
         final contactId = (userId != null && userId == ownUid) ? _self : rawId;
         final nick = (m['nickname'] as String?)?.trim();
         final name = (nick == null || nick.isEmpty) ? 'Friend' : nick;
@@ -279,4 +284,25 @@ class GroupCloud {
     }
     return (parts[0][0] + parts[1][0]).toUpperCase();
   }
+}
+
+
+/// Merges offline friend [from] into real member [to], then tells the other
+/// phones in every shared group they were in. Sync is attempted right away;
+/// if offline, the change goes out with the next sync.
+Future<void> mergeContacts({required String from, required String to}) async {
+  final groups = await ContactMerge.merge(from: from, to: to);
+  if (groups.isEmpty) return;
+  final ownUid = await SyncService.instance.storedUserId();
+  final wireTo = (to == 'user_self' && ownUid != null) ? ownUid : to;
+  for (final g in groups) {
+    await SyncService.recordGroupEvent(
+      groupId: g,
+      eventType: 'contact_merged',
+      payload: {'from': from, 'to': wireTo},
+    );
+  }
+  try {
+    await SyncService.instance.syncAll();
+  } catch (_) {}
 }

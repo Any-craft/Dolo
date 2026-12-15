@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
 import '../database/app_database.dart';
 import '../database/tables.dart';
+import '../contacts/contact_merge.dart';
 import 'group_cloud.dart';
 
 class SyncResult {
@@ -397,6 +398,14 @@ class SyncService {
 
           if (type == 'expense_created') {
             await _applyRemoteExpense(txn, groupId, payload, ownUid);
+          } else if (type == 'contact_merged') {
+            // Another member merged an offline friend into a real account.
+            final from = payload['from']?.toString();
+            var to = payload['to']?.toString();
+            if (from != null && to != null && from != ownUid) {
+              if (ownUid != null && to == ownUid) to = _selfId;
+              await ContactMerge.mergeLocal(txn, from: from, to: to);
+            }
           }
           return true;
         });
@@ -417,13 +426,32 @@ class SyncService {
   ) async {
     final p = _mapPayloadIds(wirePayload, from: ownUid, to: _selfId);
     final expenseId = p['expense_id']?.toString() ?? p['id']?.toString();
-    final payerId = p['payer_id']?.toString();
+    final rawPayer = p['payer_id']?.toString();
     final total = (p['total_amount'] as num?)?.toInt();
-    if (expenseId == null || payerId == null || total == null) return;
+    if (expenseId == null || rawPayer == null || total == null) return;
 
-    final splits = (p['splits'] as List? ?? const [])
-        .map((s) => Map<String, dynamic>.from(s as Map))
-        .toList();
+    // Offline friends that were merged into a real account count as that
+    // account. Two shares that now belong to the same person are added up.
+    final payerId = await ContactMerge.resolve(txn, rawPayer);
+    final merged = <String, Map<String, dynamic>>{};
+    for (final raw in (p['splits'] as List? ?? const [])) {
+      final s = Map<String, dynamic>.from(raw as Map);
+      final cid = s['contact_id']?.toString();
+      if (cid == null) continue;
+      final id = await ContactMerge.resolve(txn, cid);
+      final prev = merged[id];
+      if (prev == null) {
+        merged[id] = {...s, 'contact_id': id};
+      } else {
+        prev['share_amount'] = ((prev['share_amount'] as num?)?.toInt() ?? 0) +
+            ((s['share_amount'] as num?)?.toInt() ?? 0);
+        prev['is_paid'] = ((prev['is_paid'] as num?)?.toInt() ?? 0) == 1 &&
+                ((s['is_paid'] as num?)?.toInt() ?? 0) == 1
+            ? 1
+            : 0;
+      }
+    }
+    final splits = merged.values.toList();
 
     for (final id in {payerId, ...splits.map((s) => s['contact_id']?.toString())}) {
       if (id == null || id == _selfId) continue;

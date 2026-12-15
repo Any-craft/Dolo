@@ -8,6 +8,10 @@ import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../providers/group_detail_provider.dart';
 import '../widgets/invite_sheet.dart';
+import '../../domain/models/group_expense_item.dart';
+import '../../../../core/sync/group_cloud.dart';
+import '../../../home/presentation/providers/dashboard_provider.dart';
+import '../../../people/presentation/providers/people_provider.dart';
 import '../../../expense/presentation/providers/add_expense_provider.dart';
 import '../../../expense/presentation/screens/add_expense_screen.dart';
 
@@ -536,7 +540,7 @@ class GroupDetailScreen extends ConsumerWidget {
                 ],
               ),
               const Spacer(),
-              if (m.isShadow)
+              if (m.isShadow) ...[
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
@@ -544,7 +548,7 @@ class GroupDetailScreen extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    'Shadow Member',
+                    'Not on Dolo',
                     style: AppTypography.caption.copyWith(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -552,10 +556,98 @@ class GroupDetailScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
+                // Once they join with the code they appear twice: link them.
+                if (state.members.any((o) => !o.isShadow && o.id != 'user_self'))
+                  TextButton(
+                    key: ValueKey('link_${m.id}'),
+                    onPressed: () => _linkOfflineMember(context, state, m),
+                    child: const Text('Link'),
+                  ),
+              ],
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// "This offline friend is now on Dolo": pick which real member they are,
+/// confirm, then merge their history into that member everywhere.
+Future<void> _linkOfflineMember(
+  BuildContext context,
+  GroupDetailState state,
+  GroupMemberDisplay offline,
+) async {
+  final candidates =
+      state.members.where((o) => !o.isShadow && o.id != 'user_self').toList();
+  final picked = await showModalBottomSheet<GroupMemberDisplay>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+            child: Text('Who is ${offline.name} on Dolo?',
+                style: AppTypography.screenTitle
+                    .copyWith(color: AppColors.ink(ctx.isDark), fontSize: 20)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              'Pick the member who joined. Their expenses and balances will be combined.',
+              style: AppTypography.caption
+                  .copyWith(color: AppColors.muted(ctx.isDark), fontSize: 13.5),
+            ),
+          ),
+          for (final c in candidates)
+            ListTile(
+              leading: CircleAvatar(child: Text(c.initials)),
+              title: Text(c.name),
+              subtitle: const Text('On Dolo'),
+              onTap: () => Navigator.pop(ctx, c),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+  if (picked == null || !context.mounted) return;
+
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Combine ${offline.name} with ${picked.name}?'),
+      content: Text(
+        'Everything recorded for offline ${offline.name}, in this group, other '
+        'groups and your personal khata, moves to ${picked.name}, and the '
+        'duplicate is removed. Other members\' phones update on their next sync.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Combine')),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+
+  final container = ProviderScope.containerOf(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await mergeContacts(from: offline.id, to: picked.id);
+    container.invalidate(groupDetailProvider);
+    container.invalidate(groupsListProvider);
+    container.invalidate(peopleProvider);
+    container.invalidate(dashboardSummaryProvider);
+    messenger.showSnackBar(
+      SnackBar(content: Text('${offline.name} is now linked to ${picked.name}')),
+    );
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text("Couldn't combine them. Nothing was changed.")),
     );
   }
 }

@@ -1,3 +1,7 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../constants/app_icons_config.dart';
 import '../database/app_database.dart';
@@ -36,8 +40,27 @@ class AppIconNotifier extends StateNotifier<AppIconOption> {
     }
   }
 
-  Future<void> setAppIcon(AppIconOption icon) async {
+  static const MethodChannel _channel = MethodChannel('dolo/app_icon');
+
+  /// Whether this platform can change the home-screen icon (Android only).
+  static bool get canChangeLauncherIcon => !kIsWeb && Platform.isAndroid;
+
+  /// Saves the choice and, on Android, switches the home-screen icon.
+  /// Returns true if the launcher icon was changed.
+  Future<bool> setAppIcon(AppIconOption icon) async {
     state = icon;
+    var changed = false;
+    if (canChangeLauncherIcon) {
+      try {
+        changed = await _channel.invokeMethod<bool>('setIcon', {
+              'id': icon.id,
+              'all': [for (final i in AppIconsConfig.availableIcons) i.id],
+            }) ??
+            false;
+      } catch (_) {
+        changed = false;
+      }
+    }
     try {
       final db = await _dbHelper.database;
       // INSERT OR REPLACE to upsert the single settings row
@@ -48,5 +71,6 @@ class AppIconNotifier extends StateNotifier<AppIconOption> {
     } catch (_) {
       // Log or ignore offline persistence error
     }
+    return changed;
   }
 }

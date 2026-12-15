@@ -60,14 +60,21 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
     _persistSetting(AppearanceKeys.accentColor, accent.id);
   }
 
-  void _onIconSelected(AppIconOption icon) {
-    ref.read(appIconProvider.notifier).setAppIcon(icon);
-    ScaffoldMessenger.of(context)
+  Future<void> _onIconSelected(AppIconOption icon) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final changed = await ref.read(appIconProvider.notifier).setAppIcon(icon);
+    messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('App icon set to ${icon.name}'),
-          duration: const Duration(seconds: 1),
+          content: Text(
+            changed
+                ? 'Home screen icon changed to ${icon.name}. It can take a few seconds to update.'
+                : AppIconNotifier.canChangeLauncherIcon
+                    ? "Couldn't change the home screen icon. Try again."
+                    : 'Saved. The home screen icon changes on Android phones.',
+          ),
+          duration: const Duration(seconds: 3),
         ),
       );
   }

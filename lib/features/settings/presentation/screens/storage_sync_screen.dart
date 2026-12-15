@@ -12,6 +12,7 @@ import 'package:dolo/core/database/app_database.dart';
 import 'package:dolo/core/database/tables.dart';
 import 'package:dolo/core/sync/sync_service.dart';
 import '../../../groups/presentation/widgets/group_sign_in.dart';
+import '../widgets/backup_card.dart';
 
 const String _imagesKey = 'auto_purge_images_days';
 const String _metadataKey = 'auto_purge_metadata_days';
@@ -370,6 +371,11 @@ class _StorageSyncScreenState extends State<StorageSyncScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 24),
+
+                // ── Backup and restore (Module 21) ──
+                _SectionLabel('BACKUP & RESTORE', muted: muted),
+                const BackupCard(),
                 const SizedBox(height: 24),
 
                 // ── Section 3: Group sync ──
