@@ -80,4 +80,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Split adds up'), findsOneWidget);
   });
+
+  testWidgets('Personal expense hides split controls and payer chip',
+      (tester) async {
+    _phone(tester);
+    await tester.pumpWidget(_app(target: ExpenseTarget.personal()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Personal expense'), findsOneWidget);
+    expect(find.byKey(const ValueKey('expense_payer')), findsNothing);
+    expect(find.text('Equal'), findsNothing);
+    expect(find.text('Save expense'), findsOneWidget);
+  });
 }

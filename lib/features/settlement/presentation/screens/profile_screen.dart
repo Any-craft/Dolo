@@ -1,8 +1,13 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:dolo/core/widgets/dolo_app_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:qr_flutter/qr_flutter.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/constants/app_colors.dart';
@@ -14,7 +19,12 @@ import '../../../settings/presentation/screens/storage_sync_screen.dart';
 import '../../../settings/presentation/screens/notifications_screen.dart';
 import '../../../settings/presentation/screens/appearance_screen.dart';
 
-/// Profile Screen (Screen 7) — Pay Me QR, Raast ID, Edit navigation.
+const String _qrCompatNotice =
+    'Note: Some personal wallet QRs (like JazzCash) may only work inside the '
+    'same app and not across all banks via Raast. If JazzCash shows "- null", '
+    'update or re-login to JazzCash for a fresh QR — or share your Raast ID / IBAN. '
+    'SadaPay does not show a built-in personal QR, and Easypaisa / NayaPay '
+    'gallery scans can vary by bank app.';
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
@@ -25,7 +35,10 @@ class ProfileScreen extends ConsumerWidget {
 
     final String name = profile.name;
     final String phone = profile.phone;
-    final String raastId = profile.raastId;
+    final String raastId = profile.raastId.trim();
+    final String raastQrImagePath = profile.raastQrImagePath.trim();
+    final bool hasQrImage =
+        raastQrImagePath.isNotEmpty && File(raastQrImagePath).existsSync();
     final String bankName = profile.bankName;
     final String avatarInitial =
         name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : 'U';
@@ -70,73 +83,103 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  // QR Code generated from Raast ID. Without one there is no
-                  // QR: a placeholder number would send friends' money to a
-                  // stranger.
-                  if (raastId.trim().isEmpty)
+                  // Display the user's own cropped bank/wallet QR image directly
+                  // (works with every wallet and avoids ML Kit decoding issues).
+                  // Never fabricate a `raast:<id>` QR, since bank apps ignore it.
+                  if (hasQrImage) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius:
+                            BorderRadius.circular(AppDimensions.cardRadius),
+                        border: Border.all(
+                            color: AppColors.lightBorder, width: 1.5),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.file(
+                          File(raastQrImagePath),
+                          width: 210,
+                          height: 210,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+                    if (raastId.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Raast ID: $raastId',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textLightMuted,
+                            fontSize: 13),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Text(
+                      _qrCompatNotice,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.muted(isDark),
+                        fontSize: 11.5,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () => Share.shareXFiles(
+                          [XFile(raastQrImagePath)],
+                          text: raastId.isNotEmpty
+                              ? 'Pay me via Raast: $raastId (Dolo)'
+                              : 'Pay me via Raast (Dolo)',
+                        ),
+                        icon: const Icon(Icons.share_rounded, size: 16),
+                        label: const Text('Share QR / Raast ID'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.mint,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                                AppDimensions.ctaRadius),
+                          ),
+                          elevation: 0,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => _importRaastQr(context, ref),
+                          icon: const Icon(Icons.upload_file_rounded, size: 16),
+                          label: const Text('Replace QR'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () =>
+                              _removeRaastQr(ref, raastQrImagePath),
+                          icon: const Icon(Icons.delete_outline_rounded,
+                              size: 16),
+                          label: const Text('Remove QR'),
+                        ),
+                      ],
+                    ),
+                  ] else if (raastId.isNotEmpty)
+                    _NoImportedQr(
+                      isDark: isDark,
+                      raastId: raastId,
+                      onCopy: () => _copyRaastId(context, raastId),
+                      onImport: () => _importRaastQr(context, ref),
+                    )
+                  else
                     _NoRaastId(
                       isDark: isDark,
                       onAdd: () => _navigateToEditProfile(context, ref),
-                    )
-                  else
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius:
-                          BorderRadius.circular(AppDimensions.cardRadius),
-                      border: Border.all(
-                          color: AppColors.lightBorder, width: 1.5),
+                      onImport: () => _importRaastQr(context, ref),
                     ),
-                    child: QrImageView(
-                      data: 'raast:${raastId.trim()}',
-                      version: QrVersions.auto,
-                      size: 180,
-                      backgroundColor: Colors.white,
-                      errorStateBuilder: (ctx, _) => const SizedBox(
-                        width: 180,
-                        height: 180,
-                        child: Center(
-                          child: Text(
-                            'Set Raast ID\nto generate QR',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                color: AppColors.textLightMuted),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (raastId.trim().isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    'Raast ID: $raastId',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textLightMuted,
-                        fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  // Share QR button
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () =>
-                          Share.share('Pay me via Raast: $raastId (Dolo)'),
-                      icon: const Icon(Icons.share_rounded, size: 16),
-                      label: const Text('Share QR / Raast ID'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.mint,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                              AppDimensions.ctaRadius),
-                        ),
-                        elevation: 0,
-                      ),
-                    ),
-                  ),
-                  ],
                 ],
               ),
             ),
@@ -244,6 +287,67 @@ class ProfileScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  void _copyRaastId(BuildContext context, String raastId) {
+    Clipboard.setData(ClipboardData(text: raastId));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Raast ID copied!'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _removeRaastQr(WidgetRef ref, String oldPath) async {
+    await ref.read(profileProvider.notifier).setRaastQrImagePath('');
+    if (oldPath.isNotEmpty) {
+      try {
+        final f = File(oldPath);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _importRaastQr(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final notifier = ref.read(profileProvider.notifier);
+    final oldPath = ref.read(profileProvider).raastQrImagePath;
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (file == null || !context.mounted) return;
+
+    final Uint8List? croppedBytes = await showDialog<Uint8List>(
+      context: context,
+      builder: (_) => _QrCropDialog(sourcePath: file.path),
+    );
+    if (croppedBytes == null || croppedBytes.isEmpty) return;
+
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      // Unique filename avoids Flutter FileImage cache showing the old QR.
+      final newPath =
+          '${dir.path}/raast_qr_${DateTime.now().millisecondsSinceEpoch}.png';
+      await File(newPath).writeAsBytes(croppedBytes, flush: true);
+      await notifier.setRaastQrImagePath(newPath);
+      if (oldPath.isNotEmpty && oldPath != newPath) {
+        try {
+          final old = File(oldPath);
+          if (await old.exists()) await old.delete();
+        } catch (_) {}
+      }
+      messenger.showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 6),
+          content: Text(
+            'QR saved. Note: Personal QRs (e.g. JazzCash, especially if it shows "- null") may not scan in all bank apps — update/re-login JazzCash or share your Raast ID.',
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not save QR image: $e')),
+      );
+    }
   }
 
   void _navigateToEditProfile(BuildContext context, WidgetRef ref) {
@@ -392,7 +496,10 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   void initState() {
     super.initState();
     final profile = ref.read(profileProvider);
-    _nameCtrl = TextEditingController(text: profile.name);
+    final rawName = profile.name.trim();
+    _nameCtrl = TextEditingController(
+      text: rawName.toLowerCase() == 'you' ? '' : rawName,
+    );
     _phoneCtrl = TextEditingController(text: profile.phone);
     _raastCtrl = TextEditingController(text: profile.raastId);
     _bankCtrl = TextEditingController(text: profile.bankName);
@@ -440,26 +547,36 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                     TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
             const Text(
-              'Your Pay Me QR updates automatically when you save.',
+              'Update your details below. Import your bank QR from the Profile card.',
               style: TextStyle(
                   color: AppColors.textLightMuted, fontSize: 13),
             ),
             const SizedBox(height: 20),
-            _Field(controller: _nameCtrl, label: 'Full Name'),
+            _Field(
+              controller: _nameCtrl,
+              label: 'Full Name',
+              hint: 'Enter your full name',
+            ),
             const SizedBox(height: 12),
             _Field(
-                controller: _phoneCtrl,
-                label: 'Phone (for WhatsApp)',
-                keyboardType: TextInputType.phone),
+              controller: _phoneCtrl,
+              label: 'Phone (for WhatsApp)',
+              hint: 'e.g. 0300 1234567',
+              keyboardType: TextInputType.phone,
+            ),
             const SizedBox(height: 12),
             _Field(
-                controller: _raastCtrl,
-                label: 'Raast ID / IBAN',
-                keyboardType: TextInputType.text),
+              controller: _raastCtrl,
+              label: 'Raast ID / IBAN',
+              hint: 'e.g. 03001234567 or PK...',
+              keyboardType: TextInputType.text,
+            ),
             const SizedBox(height: 12),
             _Field(
-                controller: _bankCtrl,
-                label: 'Bank / Wallet (e.g. SadaPay)'),
+              controller: _bankCtrl,
+              label: 'Bank / Wallet',
+              hint: 'e.g. SadaPay, JazzCash',
+            ),
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
@@ -489,20 +606,29 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
 class _Field extends StatelessWidget {
   final TextEditingController controller;
   final String label;
+  final String hint;
   final TextInputType keyboardType;
   const _Field({
     required this.controller,
     required this.label,
+    this.hint = '',
     this.keyboardType = TextInputType.text,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
       decoration: InputDecoration(
         labelText: label,
+        hintText: hint,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        hintStyle: TextStyle(
+          color: AppColors.muted(isDark).withValues(alpha: 0.55),
+          fontWeight: FontWeight.w400,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppDimensions.radiusMD),
         ),
@@ -623,11 +749,234 @@ class _ProfileHero extends StatelessWidget {
   }
 }
 
-/// Shown instead of the QR until a Raast ID is set.
+/// Lets the user zoom & drag a bank screenshot so only the QR is saved.
+class _QrCropDialog extends StatefulWidget {
+  const _QrCropDialog({required this.sourcePath});
+  final String sourcePath;
+
+  @override
+  State<_QrCropDialog> createState() => _QrCropDialogState();
+}
+
+class _QrCropDialogState extends State<_QrCropDialog> {
+  final GlobalKey _cropKey = GlobalKey();
+  bool _saving = false;
+
+  Future<void> _saveCrop() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final boundary =
+          _cropKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null) {
+        if (mounted) Navigator.pop(context);
+        return;
+      }
+      final ui.Image img = await boundary.toImage(pixelRatio: 3.0);
+      final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+      img.dispose();
+      if (mounted) {
+        Navigator.pop(context, byteData?.buffer.asUint8List());
+      }
+    } catch (_) {
+      if (mounted) Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Dialog(
+      backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppDimensions.cardRadius),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Crop your QR',
+              style: AppTypography.cardTitle.copyWith(
+                color: AppColors.ink(isDark),
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Pinch to zoom and drag so only the QR fits inside the square.',
+              textAlign: TextAlign.center,
+              style: AppTypography.caption.copyWith(
+                color: AppColors.muted(isDark),
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.mint, width: 2),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: RepaintBoundary(
+                key: _cropKey,
+                child: SizedBox(
+                  width: 240,
+                  height: 240,
+                  child: ColoredBox(
+                    color: Colors.white,
+                    child: InteractiveViewer(
+                      minScale: 0.8,
+                      maxScale: 5.0,
+                      boundaryMargin: const EdgeInsets.all(120),
+                      child: Image.file(
+                        File(widget.sourcePath),
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.selectedFill(isDark),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                _qrCompatNotice,
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.muted(isDark),
+                  fontSize: 11.5,
+                  height: 1.35,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _saving ? null : () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _saving ? null : _saveCrop,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.mint,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                    ),
+                    child: Text(_saving ? 'Saving...' : 'Save QR'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when a Raast ID is set but no real bank QR has been imported yet.
+class _NoImportedQr extends StatelessWidget {
+  const _NoImportedQr({
+    required this.isDark,
+    required this.raastId,
+    required this.onCopy,
+    required this.onImport,
+  });
+
+  final bool isDark;
+  final String raastId;
+  final VoidCallback onCopy;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+      decoration: BoxDecoration(
+        color: AppColors.selectedFill(isDark),
+        borderRadius: BorderRadius.circular(AppDimensions.cardRadius),
+      ),
+      child: Column(
+        children: [
+          Icon(Icons.qr_code_2_rounded,
+              size: 40, color: AppColors.selectedInk(isDark)),
+          const SizedBox(height: 8),
+          Text(
+            'Import your bank QR to show a scannable code',
+            textAlign: TextAlign.center,
+            style: AppTypography.cardTitle.copyWith(
+              color: AppColors.ink(isDark),
+              fontWeight: FontWeight.w800,
+              fontSize: 15,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Raast ID: $raastId',
+            textAlign: TextAlign.center,
+            style: AppTypography.caption.copyWith(
+              color: AppColors.muted(isDark),
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy_rounded, size: 16),
+              label: const Text('Copy Raast ID'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.mint,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius:
+                      BorderRadius.circular(AppDimensions.ctaRadius),
+                ),
+                elevation: 0,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: onImport,
+              icon: const Icon(Icons.upload_file_rounded, size: 16),
+              label: const Text('Import QR'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown instead of the QR until a Raast ID is set or a bank QR is imported.
 class _NoRaastId extends StatelessWidget {
-  const _NoRaastId({required this.isDark, required this.onAdd});
+  const _NoRaastId({
+    required this.isDark,
+    required this.onAdd,
+    required this.onImport,
+  });
   final bool isDark;
   final VoidCallback onAdd;
+  final VoidCallback onImport;
 
   @override
   Widget build(BuildContext context) {
@@ -644,7 +993,7 @@ class _NoRaastId extends StatelessWidget {
               size: 44, color: AppColors.selectedInk(isDark)),
           const SizedBox(height: 8),
           Text(
-            'Add your Raast ID to get a QR',
+            'Add your Raast ID or import your bank QR',
             textAlign: TextAlign.center,
             style: AppTypography.cardTitle.copyWith(
               color: AppColors.ink(isDark),
@@ -654,13 +1003,19 @@ class _NoRaastId extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Friends scan it to pay you straight to your account.',
+            'Import the QR from SadaPay, NayaPay, Easypaisa, JazzCash or your bank app.',
             textAlign: TextAlign.center,
             style: AppTypography.caption
                 .copyWith(color: AppColors.muted(isDark), fontSize: 13),
           ),
           const SizedBox(height: 12),
           FilledButton.icon(
+            onPressed: onImport,
+            icon: const Icon(Icons.upload_file_rounded, size: 18),
+            label: const Text('Import QR'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
             onPressed: onAdd,
             icon: const Icon(Icons.add_rounded, size: 18),
             label: const Text('Add Raast ID'),

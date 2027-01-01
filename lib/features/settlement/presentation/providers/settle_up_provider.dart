@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/algorithms/debt_offset_calculator.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/tables.dart';
+import '../../../groups/presentation/providers/group_detail_provider.dart';
 import '../../../home/presentation/providers/dashboard_provider.dart';
 import '../../../khata_1on1/presentation/providers/khata_detail_provider.dart';
 import '../../../settlement/presentation/screens/spends_screen.dart';
@@ -95,7 +96,8 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
       : super(SettleUpState(
           peerId: peerId,
           peerName: peerName,
-          bills: SettlementBill.mock(peerId, peerName),
+          bills: const [],
+          isLoading: true,
         )) {
     _loadFromDb();
   }
@@ -173,17 +175,20 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
           raastId: raastId,
           bills: bills,
           counterDebtRs: counterDebt,
+          isLoading: false,
         );
       } else {
-        // Retain default bills or update peer name / counterDebt
+        // Never keep stale or placeholder bills when nothing is unpaid.
         state = state.copyWith(
           peerName: realName ?? peerName,
           raastId: raastId,
+          bills: const [],
           counterDebtRs: counterDebt,
+          isLoading: false,
         );
       }
     } catch (_) {
-      // Maintain state on error
+      state = state.copyWith(isLoading: false);
     }
   }
 
@@ -245,8 +250,9 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
         );
 
         // 3. Settle expenses that have no unpaid splits remaining
+        final nowIso = now.toIso8601String();
         await txn.rawUpdate('''
-          UPDATE "${DbTables.expenses}" SET is_settled = 1
+          UPDATE "${DbTables.expenses}" SET is_settled = 1, settled_at = ?
           WHERE id IN (
             SELECT DISTINCT expense_id FROM "${DbTables.expenseSplits}" WHERE id IN ($marks)
           )
@@ -254,12 +260,12 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
             SELECT 1 FROM "${DbTables.expenseSplits}" es2
             WHERE es2.expense_id = "${DbTables.expenses}".id AND es2.is_paid = 0
           )
-        ''', selectedIds);
+        ''', [nowIso, ...selectedIds]);
 
         // 4. Reconcile counter-debt up to offsetCredit
         if (offsetCredit > 0) {
           final peerDebtSplits = await txn.rawQuery('''
-            SELECT es.id, es.share_amount
+            SELECT es.id, es.expense_id, es.share_amount
             FROM "${DbTables.expenseSplits}" es
             INNER JOIN "${DbTables.expenses}" e ON e.id = es.expense_id
             WHERE e.payer_id = 'user_self'
@@ -270,15 +276,18 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
           ''', [peerId]);
 
           var remainingOffset = offsetCredit;
+          final touchedExpenseIds = <String>{};
           for (final row in peerDebtSplits) {
             if (remainingOffset <= 0) break;
             final sid = row['id'].toString();
+            final eid = row['expense_id'].toString();
             final sAmt = (row['share_amount'] as num?)?.toInt() ?? 0;
             if (sAmt <= remainingOffset) {
               await txn.rawUpdate(
                 'UPDATE "${DbTables.expenseSplits}" SET is_paid = 1 WHERE id = ?',
                 [sid],
               );
+              touchedExpenseIds.add(eid);
               remainingOffset -= sAmt;
             } else {
               // Partial offset: reduce remaining share_amount on this split
@@ -289,12 +298,25 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
               remainingOffset = 0;
             }
           }
+          if (touchedExpenseIds.isNotEmpty) {
+            final tMarks =
+                List.filled(touchedExpenseIds.length, '?').join(',');
+            await txn.rawUpdate('''
+              UPDATE "${DbTables.expenses}" SET is_settled = 1, settled_at = ?
+              WHERE id IN ($tMarks)
+              AND NOT EXISTS (
+                SELECT 1 FROM "${DbTables.expenseSplits}" es2
+                WHERE es2.expense_id = "${DbTables.expenses}".id AND es2.is_paid = 0
+              )
+            ''', [nowIso, ...touchedExpenseIds]);
+          }
         }
       });
 
       _ref?.invalidate(dashboardSummaryProvider);
       _ref?.invalidate(khataDetailProvider(peerId));
       _ref?.invalidate(spendsCategoryProvider);
+      _ref?.invalidate(groupDetailProvider);
       state = state.copyWith(isSubmitting: false);
       return true;
     } catch (_) {
@@ -306,5 +328,5 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
 
 /// Family provider keyed by peerId
 final settleUpProvider = StateNotifierProvider.autoDispose.family<SettleUpNotifier, SettleUpState, String>(
-  (ref, peerId) => SettleUpNotifier(peerId, 'Sheeda', ref),
+  (ref, peerId) => SettleUpNotifier(peerId, 'Friend', ref),
 );

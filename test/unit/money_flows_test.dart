@@ -9,6 +9,7 @@ import 'package:dolo/core/models/expense_model.dart';
 import 'package:dolo/features/expense/presentation/providers/add_expense_provider.dart';
 import 'package:dolo/features/people/data/people_repository.dart';
 import 'package:dolo/features/retention/data/retention_service.dart';
+import 'package:dolo/features/settlement/presentation/providers/settle_up_provider.dart';
 
 import '../helpers/test_database.dart';
 
@@ -82,6 +83,14 @@ void main() {
         excluded: const {'c_sheeda'},
       );
       expect(computeSplit(s).problem, startsWith('Nobody owes anything'));
+    });
+
+    test('personal expense assigns 100% to you and needs an amount', () {
+      final empty = AddExpenseState(target: ExpenseTarget.personal());
+      expect(computeSplit(empty).problem, 'Enter an amount');
+      final ok = empty.copyWith(totalAmount: 450);
+      expect(computeSplit(ok).isValid, isTrue);
+      expect(computeSplit(ok).shares, {'user_self': 450});
     });
   });
 
@@ -175,6 +184,41 @@ void main() {
 
       await db.delete(DbTables.appSettings,
           where: 'key = ?', whereArgs: ['auto_purge_metadata_days']);
+    });
+
+    test('saving a personal expense stores settled self split with no debt',
+        () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final sub = container.listen(addExpenseProvider, (_, __) {});
+      addTearDown(sub.close);
+
+      final n = container.read(addExpenseProvider.notifier)
+        ..setTarget(ExpenseTarget.personal())
+        ..setTotalAmount(750)
+        ..setCategory('Fuel')
+        ..setTitle('Bike petrol');
+      expect(await n.saveExpense(), isNull);
+
+      final db = await AppDatabase.instance.database;
+      final e = (await db.query(DbTables.expenses)).single;
+      expect(e['group_id'], isNull);
+      expect(e['payer_id'], 'user_self');
+      expect(e['is_settled'], 1);
+      expect(e['settled_at'], isNotNull);
+
+      final s = (await db.query(DbTables.expenseSplits)).single;
+      expect(s['contact_id'], 'user_self');
+      expect(s['share_amount'], 750);
+      expect(s['is_paid'], 1);
+    });
+
+    test('settle-up returns empty bills when nothing is unpaid (no mock bills)',
+        () async {
+      final notifier = SettleUpNotifier('nobody', 'Nobody');
+      await notifier.reload();
+      expect(notifier.state.bills, isEmpty);
+      expect(notifier.state.isLoading, isFalse);
     });
   });
 }

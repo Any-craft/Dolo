@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/tables.dart';
 import '../../../home/presentation/providers/dashboard_provider.dart';
+import '../../../settlement/presentation/screens/spends_screen.dart';
 import '../../domain/models/khata_timeline_entry.dart';
 import '../../../people/data/people_repository.dart';
 
@@ -243,6 +244,7 @@ class KhataDetailNotifier extends StateNotifier<KhataState> {
 
       await loadFromDb();
       _ref?.invalidate(dashboardSummaryProvider);
+      _ref?.invalidate(spendsCategoryProvider);
     } catch (_) {}
   }
 
@@ -262,6 +264,7 @@ class KhataDetailNotifier extends StateNotifier<KhataState> {
 
       await loadFromDb();
       _ref?.invalidate(dashboardSummaryProvider);
+      _ref?.invalidate(spendsCategoryProvider);
     } catch (_) {}
   }
 
@@ -290,6 +293,7 @@ class KhataDetailNotifier extends StateNotifier<KhataState> {
 
       await loadFromDb();
       _ref?.invalidate(dashboardSummaryProvider);
+      _ref?.invalidate(spendsCategoryProvider);
     } catch (_) {}
   }
 }

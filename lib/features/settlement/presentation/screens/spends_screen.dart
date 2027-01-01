@@ -128,22 +128,39 @@ class SpendsScreen extends ConsumerWidget {
                     _Card(
                       child: Column(
                         children: [
-                          SpendsDonutChart(
-                            categories: categorySpends
-                                .map((k, v) => MapEntry(k, v.toDouble())),
+                          Builder(
+                            builder: (_) {
+                              final budget = period == SpendsPeriod.month
+                                  ? ref.watch(monthlyBudgetProvider).valueOrNull
+                                  : null;
+                              final hasBudget = budget != null && budget > 0;
+                              final pct = hasBudget
+                                  ? (total / budget * 100).round()
+                                  : null;
+                              final over = hasBudget && total > budget;
+                              return SpendsDonutChart(
+                                categories: categorySpends
+                                    .map((k, v) => MapEntry(k, v.toDouble())),
+                                centerTitle: formatRs(total),
+                                centerSubtitle: hasBudget
+                                    ? '$pct% of ${formatRs(budget)}'
+                                    : 'Total spent\n${period.emptyLabel}',
+                                isOverBudget: over,
+                              );
+                            },
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           Text(
                             'You spent ${formatRs(total)}',
                             style: AppTypography.cardTitle.copyWith(
-                              fontSize: 18,
+                              fontSize: 17,
                               fontWeight: FontWeight.w800,
                               color: AppColors.ink(isDark),
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Your share, ${period.emptyLabel}',
+                            '${categorySpends.length} ${categorySpends.length == 1 ? 'category' : 'categories'} · ${period.emptyLabel}',
                             style: AppTypography.caption
                                 .copyWith(color: AppColors.muted(isDark), fontSize: 13),
                           ),
@@ -228,31 +245,38 @@ class _BudgetCard extends ConsumerWidget {
         TextEditingController(text: current == null ? '' : '$current');
     final value = await showDialog<int?>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Monthly budget'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: const InputDecoration(
-            prefixText: 'Rs ',
-            hintText: '15000',
-            helperText: 'Leave empty to remove the budget',
+      builder: (ctx) {
+        final dialogDark = Theme.of(ctx).brightness == Brightness.dark;
+        return AlertDialog(
+          title: const Text('Monthly budget'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(
+              prefixText: 'Rs ',
+              hintText: 'e.g. 15000',
+              hintStyle: TextStyle(
+                color: AppColors.muted(dialogDark).withValues(alpha: 0.55),
+                fontWeight: FontWeight.w400,
+              ),
+              helperText: 'Leave empty to remove the budget',
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(ctx, int.tryParse(controller.text.trim()) ?? 0),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(ctx, int.tryParse(controller.text.trim()) ?? 0),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
     );
     if (value == null) return;
     await AppSettingsStore.write(_budgetKey, '$value');

@@ -110,6 +110,13 @@ class ExpenseTargetPicker extends ConsumerWidget {
                       .copyWith(color: AppColors.ink(isDark), fontSize: 22)),
               const SizedBox(height: 14),
               tile(
+                icon: Icons.wallet_outlined,
+                title: 'Just me (personal)',
+                subtitle: 'Tracks in Spends only, nothing owed to anyone',
+                onTap: () => Navigator.pop(context, ExpenseTarget.personal()),
+              ),
+              const SizedBox(height: 8),
+              tile(
                 icon: Icons.person_outline_rounded,
                 title: 'One friend',
                 subtitle: 'Private khata, stays on this phone',

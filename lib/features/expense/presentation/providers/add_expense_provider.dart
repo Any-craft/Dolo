@@ -26,14 +26,24 @@ class Participant {
   static const you = Participant(id: _self, name: 'You', initials: 'ME');
 }
 
-/// Who an expense is with: one friend (private khata) or a group.
+/// Who an expense is with: just you (personal), one friend, or a group.
 class ExpenseTarget {
   const ExpenseTarget._({
     required this.isGroup,
     required this.id,
     required this.name,
     required this.participants,
+    this.isPersonal = false,
   });
+
+  /// A personal expense paid by you with nothing owed by anyone.
+  factory ExpenseTarget.personal() => const ExpenseTarget._(
+        isGroup: false,
+        isPersonal: true,
+        id: _self,
+        name: 'Just me',
+        participants: [Participant.you],
+      );
 
   /// A 1-on-1 expense with [person]. Never synced.
   factory ExpenseTarget.person(Person person) => ExpenseTarget._(
@@ -62,6 +72,7 @@ class ExpenseTarget {
         ],
       );
 
+  final bool isPersonal;
   final bool isGroup;
   final String id;
   final String name;
@@ -219,8 +230,14 @@ class AddExpenseState {
 /// Pure split logic, so it can be tested without the UI.
 SplitResult computeSplit(AddExpenseState s) {
   final people = s.participants;
-  if (s.target == null) return const SplitResult({}, 'Choose who this expense is with');
+  final target = s.target;
+  if (target == null) return const SplitResult({}, 'Choose who this expense is with');
   final total = s.effectiveTotal;
+
+  if (target.isPersonal) {
+    if (total <= 0) return const SplitResult({}, 'Enter an amount');
+    return SplitResult({_self: total});
+  }
 
   Map<String, int> shares;
   switch (s.splitMode) {
@@ -298,7 +315,7 @@ class AddExpenseNotifier extends StateNotifier<AddExpenseState> {
       totalAmount: state.totalAmount,
       title: state.title,
       category: state.category,
-      splitMode: state.splitMode,
+      splitMode: target.isPersonal ? SplitMode.equal : state.splitMode,
       receiptPath: state.receiptPath,
     );
   }
@@ -388,14 +405,15 @@ class AddExpenseNotifier extends StateNotifier<AddExpenseState> {
         await txn.insert(DbTables.expenses, {
           'id': expenseId,
           'group_id': target.isGroup ? target.id : null,
-          'payer_id': s.payerId,
+          'payer_id': target.isPersonal ? _self : s.payerId,
           'title': title,
           'category': s.category,
           'total_amount': total,
-          'split_mode': s.splitMode.name,
+          'split_mode': target.isPersonal ? SplitMode.equal.name : s.splitMode.name,
           'payment_method': 'Cash',
           'receipt_image_path': s.receiptPath,
-          'is_settled': 0,
+          'is_settled': target.isPersonal ? 1 : 0,
+          'settled_at': target.isPersonal ? now : null,
           'is_trashed': 0,
           'created_at': now,
         });
@@ -405,8 +423,8 @@ class AddExpenseNotifier extends StateNotifier<AddExpenseState> {
             'expense_id': expenseId,
             'contact_id': e.key,
             'share_amount': e.value,
-            // The payer's own share is already paid.
-            'is_paid': e.key == s.payerId ? 1 : 0,
+            // The payer's own share (and any personal expense) is already paid.
+            'is_paid': (target.isPersonal || e.key == s.payerId) ? 1 : 0,
           });
         }
       });
@@ -449,7 +467,7 @@ class AddExpenseNotifier extends StateNotifier<AddExpenseState> {
       if (target.isGroup) {
         _ref?.invalidate(groupsListProvider);
         _ref?.invalidate(groupDetailProvider);
-      } else {
+      } else if (!target.isPersonal) {
         _ref?.invalidate(khataDetailProvider);
       }
       if (mounted) state = state.copyWith(isSaving: false);

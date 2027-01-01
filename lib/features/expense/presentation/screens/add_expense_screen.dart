@@ -165,9 +165,10 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
       return;
     }
     Navigator.of(context).pop(true);
-    messenger.showSnackBar(
-      SnackBar(content: Text('Saved ${formatRs(total)} with ${s.target!.name}')),
-    );
+    final label = s.target!.isPersonal
+        ? 'Saved ${formatRs(total)} to your spends'
+        : 'Saved ${formatRs(total)} with ${s.target!.name}';
+    messenger.showSnackBar(SnackBar(content: Text(label)));
   }
 
   @override
@@ -176,7 +177,8 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
     final s = ref.watch(addExpenseProvider);
     final notifier = ref.read(addExpenseProvider.notifier);
     final split = s.split;
-    final tally = s.splitMode == SplitMode.itemized;
+    final personal = s.target?.isPersonal ?? false;
+    final tally = !personal && s.splitMode == SplitMode.itemized;
 
     return Scaffold(
       backgroundColor: AppColors.surface(isDark),
@@ -276,14 +278,20 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                       children: [
                         _HeaderChip(
                           key: const ValueKey('expense_with'),
-                          icon: s.target?.isGroup == true
-                              ? Icons.groups_rounded
-                              : Icons.person_outline_rounded,
-                          label: s.target == null ? 'Choose who' : 'With ${s.target!.name}',
+                          icon: personal
+                              ? Icons.wallet_outlined
+                              : (s.target?.isGroup == true
+                                  ? Icons.groups_rounded
+                                  : Icons.person_outline_rounded),
+                          label: s.target == null
+                              ? 'Choose who'
+                              : (personal
+                                  ? 'Personal expense'
+                                  : 'With ${s.target!.name}'),
                           highlight: s.target == null,
                           onTap: _chooseTarget,
                         ),
-                        if (s.target != null)
+                        if (s.target != null && !personal)
                           _HeaderChip(
                             key: const ValueKey('expense_payer'),
                             icon: Icons.account_balance_wallet_outlined,
@@ -350,22 +358,49 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                               ),
                             ),
                             const SizedBox(height: 16),
-                            _SplitTabs(
-                              value: s.splitMode,
-                              onChanged: (m) {
-                                notifier.setSplitMode(m);
-                                if (m == SplitMode.itemized && s.items.isEmpty) {
-                                  notifier.addItem();
-                                }
-                              },
-                            ),
-                            const SizedBox(height: 12),
-                            if (s.target == null)
-                              _ChooseTargetCard(onTap: _chooseTarget)
-                            else
-                              ..._modeBody(s, split, notifier),
-                            const SizedBox(height: 12),
-                            _StatusLine(split: split, hasTarget: s.target != null),
+                            if (personal)
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: AppColors.selectedFill(isDark),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.pie_chart_outline_rounded,
+                                        color: AppColors.selectedInk(isDark),
+                                        size: 20),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        'Counts only in your Spends & Analytics. Nothing owed to anyone.',
+                                        style: AppTypography.caption.copyWith(
+                                          color: AppColors.ink(isDark),
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else ...[
+                              _SplitTabs(
+                                value: s.splitMode,
+                                onChanged: (m) {
+                                  notifier.setSplitMode(m);
+                                  if (m == SplitMode.itemized && s.items.isEmpty) {
+                                    notifier.addItem();
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                              if (s.target == null)
+                                _ChooseTargetCard(onTap: _chooseTarget)
+                              else
+                                ..._modeBody(s, split, notifier),
+                              const SizedBox(height: 12),
+                              _StatusLine(split: split, hasTarget: s.target != null),
+                            ],
                             const SizedBox(height: 14),
                             _ReceiptButton(
                               attached: s.receiptPath != null,

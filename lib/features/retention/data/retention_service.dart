@@ -33,12 +33,21 @@ class RetentionService {
       await _deleteFile(path);
     }
 
-    // Permanently delete trashed expenses from SQLite
-    await db.delete(
-      DbTables.expenses,
-      where: 'is_trashed = 1 AND trashed_at <= ?',
-      whereArgs: [cutoffDate],
-    );
+    // Permanently delete splits and trashed expenses from SQLite (explicit
+    // split delete cleans up any orphan rows created before FK enforcement).
+    await db.transaction((txn) async {
+      await txn.rawDelete('''
+        DELETE FROM "${DbTables.expenseSplits}" WHERE expense_id IN (
+          SELECT id FROM "${DbTables.expenses}"
+          WHERE is_trashed = 1 AND trashed_at <= ?
+        )
+      ''', [cutoffDate]);
+      await txn.delete(
+        DbTables.expenses,
+        where: 'is_trashed = 1 AND trashed_at <= ?',
+        whereArgs: [cutoffDate],
+      );
+    });
   }
 
   /// Runs every clean-up the Storage settings ask for. Called once each time

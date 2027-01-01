@@ -83,10 +83,27 @@ class SettleUpSheet extends ConsumerWidget {
                     // Bill checklist
                     const _SectionLabel('Outstanding bills'),
                     const SizedBox(height: 8),
-                    ...state.bills.map((bill) => _BillCheckTile(
-                          bill: bill,
-                          onToggle: () => notifier.toggleBill(bill.id),
-                        )),
+                    if (state.isLoading && state.bills.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (state.bills.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          'No outstanding bills to settle.',
+                          style: TextStyle(
+                            color: AppColors.muted(context.isDark),
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      )
+                    else
+                      ...state.bills.map((bill) => _BillCheckTile(
+                            bill: bill,
+                            onToggle: () => notifier.toggleBill(bill.id),
+                          )),
                     const SizedBox(height: 20),
 
                     // Payment method toggle
@@ -500,10 +517,35 @@ class _CopyRaastRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textToCopy = (raastId != null && raastId!.isNotEmpty) ? raastId! : '03001234567';
-    final label = (raastId != null && raastId!.isNotEmpty)
-        ? 'Copy Raast ID ($textToCopy)'
-        : 'Copy Raast ID to pay manually';
+    final textToCopy = (raastId ?? '').trim();
+    if (textToCopy.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceAlt(context.isDark),
+          borderRadius: BorderRadius.circular(AppDimensions.radiusMD),
+          border: Border.all(color: AppColors.border(context.isDark)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline_rounded,
+                color: AppColors.muted(context.isDark), size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'No Raast ID saved for this friend',
+                style: TextStyle(
+                  color: AppColors.muted(context.isDark),
+                  fontWeight: FontWeight.w500,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final label = 'Copy Raast ID ($textToCopy)';
 
     return GestureDetector(
       onTap: () {

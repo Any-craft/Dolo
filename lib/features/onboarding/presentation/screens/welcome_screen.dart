@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
+import '../../../../core/sync/sync_service.dart';
+import '../../../groups/presentation/widgets/group_sign_in.dart';
 import '../../../profile/presentation/providers/profile_provider.dart';
 
 /// First-launch flow: three short slides, then "What should we call you?".
@@ -245,7 +247,7 @@ class _SlideView extends StatelessWidget {
   }
 }
 
-class _ProfileForm extends StatelessWidget {
+class _ProfileForm extends StatefulWidget {
   const _ProfileForm({
     required this.formKey,
     required this.name,
@@ -261,15 +263,31 @@ class _ProfileForm extends StatelessWidget {
   final VoidCallback onSubmit;
 
   @override
+  State<_ProfileForm> createState() => _ProfileFormState();
+}
+
+class _ProfileFormState extends State<_ProfileForm> {
+  bool _signingIn = false;
+
+  Future<void> _googleSignIn() async {
+    if (_signingIn) return;
+    setState(() => _signingIn = true);
+    await signInForGroups(context);
+    if (mounted) setState(() => _signingIn = false);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = isDark ? AppColors.textDarkPrimary : AppColors.textLightPrimary;
     final muted = isDark ? AppColors.textDarkMuted : AppColors.textLightMuted;
+    final signedIn = SyncService.instance.currentUserId != null;
+    final email = SyncService.instance.currentEmail;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Form(
-        key: formKey,
+        key: widget.formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -284,17 +302,81 @@ class _ProfileForm extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'Friends see this name on receipts and reminders. '
-              'It stays on this phone; no account needed.',
+              'Sign in with Google below only if you want shared group sync.',
               style: AppTypography.caption.copyWith(
                 color: muted,
                 fontSize: 14,
                 height: 1.5,
               ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 20),
+            if (signedIn)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.selectedFill(isDark),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.cloud_done_outlined,
+                        size: 18, color: AppColors.selectedInk(isDark)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        email == null
+                            ? 'Signed in for shared group sync'
+                            : 'Signed in · $email',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.selectedInk(isDark),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: _signingIn ? null : _googleSignIn,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor:
+                        isDark ? AppColors.darkSurface : Colors.white,
+                    foregroundColor: primary,
+                    side: BorderSide(
+                      color: isDark
+                          ? AppColors.darkBorder
+                          : AppColors.lightBorder,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: _signingIn
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.login_rounded, size: 20),
+                  label: Text(
+                    'Continue with Google (optional)',
+                    style: AppTypography.cardTitle.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14.5,
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 18),
             _Field(
               key: const ValueKey('onboarding_name'),
-              controller: name,
+              controller: widget.name,
               label: 'Your name',
               hint: 'Enter your name',
               icon: Icons.person_outline_rounded,
@@ -307,9 +389,9 @@ class _ProfileForm extends StatelessWidget {
             const SizedBox(height: 14),
             _Field(
               key: const ValueKey('onboarding_phone'),
-              controller: phone,
+              controller: widget.phone,
               label: 'WhatsApp number (optional)',
-              hint: '0300 1234567',
+              hint: 'e.g. 0300 1234567',
               icon: Icons.phone_outlined,
               keyboardType: TextInputType.phone,
               textInputAction: TextInputAction.next,
@@ -324,12 +406,12 @@ class _ProfileForm extends StatelessWidget {
             const SizedBox(height: 14),
             _Field(
               key: const ValueKey('onboarding_raast'),
-              controller: raast,
+              controller: widget.raast,
               label: 'Raast ID or IBAN (optional)',
-              hint: 'Shown on your Pay Me QR',
+              hint: 'e.g. 03001234567 or PK...',
               icon: Icons.qr_code_2_rounded,
               textInputAction: TextInputAction.done,
-              onSubmitted: (_) => onSubmit(),
+              onSubmitted: (_) => widget.onSubmit(),
             ),
             const SizedBox(height: 16),
             Row(
@@ -396,6 +478,11 @@ class _Field extends StatelessWidget {
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        hintStyle: TextStyle(
+          color: AppColors.muted(isDark).withValues(alpha: 0.55),
+          fontWeight: FontWeight.w400,
+        ),
         prefixIcon: Icon(icon),
         filled: true,
         fillColor: fill,
