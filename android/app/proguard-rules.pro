@@ -9,5 +9,12 @@
 # Keep flutter_local_notifications broadcast receivers
 -keep class com.dexterous.flutterlocalnotifications.** { *; }
 
+# Google Sign-In 7.2+ & Android Credential Manager (prevent R8 stripping reflection classes)
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.** { *; }
+-keepattributes *Annotation*,Signature,EnclosingMethod
+
 # Suppress missing-class warnings for optional Play Core / deferred components
 -dontwarn com.google.android.play.core.**

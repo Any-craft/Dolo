@@ -157,7 +157,11 @@ class SyncService {
         return const GoogleSignInResult.cancelled();
       }
       debugPrint('Google sign-in failed: ${e.code} ${e.description}');
-      return const GoogleSignInResult.failed("Couldn't sign in with Google. Try again.");
+      final detail = (e.description ?? '').trim();
+      final hint = detail.isEmpty ? e.code.name : '${e.code.name}: $detail';
+      return GoogleSignInResult.failed(
+        "Couldn't sign in with Google ($hint). Try again.",
+      );
     } on AuthException catch (e) {
       debugPrint('Supabase sign-in failed: ${e.message}');
       return const GoogleSignInResult.failed("Couldn't sign in. Check your internet and try again.");
