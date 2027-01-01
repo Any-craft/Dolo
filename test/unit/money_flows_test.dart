@@ -216,9 +216,73 @@ void main() {
     test('settle-up returns empty bills when nothing is unpaid (no mock bills)',
         () async {
       final notifier = SettleUpNotifier('nobody', 'Nobody');
+      addTearDown(notifier.dispose);
       await notifier.reload();
       expect(notifier.state.bills, isEmpty);
       expect(notifier.state.isLoading, isFalse);
+      expect(notifier.state.loadError, isNull);
+    });
+
+    test('setReceiptPath(null) clears receiptPath on AddExpenseNotifier', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final n = container.read(addExpenseProvider.notifier);
+      n.setReceiptPath('/tmp/r1.jpg');
+      expect(container.read(addExpenseProvider).receiptPath, '/tmp/r1.jpg');
+      n.setReceiptPath(null);
+      expect(container.read(addExpenseProvider).receiptPath, isNull);
+    });
+
+    test('partial counter-debt offset preserves SUM(share_amount) == total_amount',
+        () async {
+      final friend = await PeopleRepository.add(name: 'Sheeda');
+      final db = await AppDatabase.instance.database;
+      final now = DateTime.now().toIso8601String();
+
+      // You owe Sheeda Rs 400 (from an Rs 800 split).
+      await db.insert(DbTables.expenses, {
+        'id': 'exp_i_owe', 'payer_id': friend.id, 'title': 'Dinner',
+        'category': 'Food', 'total_amount': 800, 'split_mode': 'equal',
+        'payment_method': 'Cash', 'is_settled': 0, 'is_trashed': 0, 'created_at': now,
+      });
+      await db.insert(DbTables.expenseSplits, {
+        'id': 's_friend_own', 'expense_id': 'exp_i_owe', 'contact_id': friend.id,
+        'share_amount': 400, 'is_paid': 1,
+      });
+      await db.insert(DbTables.expenseSplits, {
+        'id': 's_i_owe', 'expense_id': 'exp_i_owe', 'contact_id': 'user_self',
+        'share_amount': 400, 'is_paid': 0,
+      });
+
+      // Sheeda owes you Rs 1,000 (counter-debt > what you owe -> partial offset of 400).
+      await db.insert(DbTables.expenses, {
+        'id': 'exp_peer_owes', 'payer_id': 'user_self', 'title': 'Books',
+        'category': 'Printouts', 'total_amount': 1000, 'split_mode': 'exact',
+        'payment_method': 'Cash', 'is_settled': 0, 'is_trashed': 0, 'created_at': now,
+      });
+      await db.insert(DbTables.expenseSplits, {
+        'id': 's_peer_owes', 'expense_id': 'exp_peer_owes', 'contact_id': friend.id,
+        'share_amount': 1000, 'is_paid': 0,
+      });
+
+      final notifier = SettleUpNotifier(friend.id, friend.name);
+      addTearDown(notifier.dispose);
+      await notifier.reload();
+      expect(notifier.state.totalSelectedRs, 400);
+      expect(notifier.state.counterDebtOffset, 400);
+      expect(notifier.state.netPayableRs, 0);
+
+      expect(await notifier.confirmSettlement(), isTrue);
+
+      // Historical SUM(share_amount) must still equal expenses.total_amount (1000).
+      final splits = await db.query(DbTables.expenseSplits,
+          where: 'expense_id = ?', whereArgs: ['exp_peer_owes']);
+      final totalShares =
+          splits.fold<int>(0, (sum, r) => sum + (r['share_amount'] as int));
+      expect(totalShares, 1000);
+
+      // Remaining unpaid balance owed by Sheeda is 600.
+      expect((await PeopleRepository.list()).single.balance, 600);
     });
   });
 }

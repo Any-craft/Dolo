@@ -131,7 +131,7 @@ class _QuickLendBorrowSheetState extends State<QuickLendBorrowSheet> {
                         borderRadius: BorderRadius.circular(AppDimensions.pillRadius),
                       ),
                       child: Text(
-                        'Rs $amount',
+                        formatRs(amount),
                         style: AppTypography.rupeeAmount.copyWith(
                           fontSize: 14,
                           color: isSelected

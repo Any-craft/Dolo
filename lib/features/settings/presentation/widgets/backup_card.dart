@@ -18,7 +18,11 @@ import '../../../settlement/presentation/screens/spends_screen.dart';
 
 /// Storage & Sync → Backup and restore (PRD Module 21).
 class BackupCard extends ConsumerStatefulWidget {
-  const BackupCard({super.key});
+  const BackupCard({super.key, this.onRestored});
+
+  /// Called after a backup has been successfully restored so parent screens
+  /// can reload any locally cached settings.
+  final VoidCallback? onRestored;
 
   @override
   ConsumerState<BackupCard> createState() => _BackupCardState();
@@ -118,6 +122,7 @@ class _BackupCardState extends ConsumerState<BackupCard> {
       ref.invalidate(groupDetailProvider);
       ref.invalidate(spendsCategoryProvider);
       ref.invalidate(userProfileProvider);
+      widget.onRestored?.call();
       if (mounted) _snack('Backup restored');
     } on BackupException catch (e) {
       if (mounted) _snack(e.message);
@@ -234,48 +239,50 @@ class _PasswordDialogState extends State<_PasswordDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.confirm ? 'Protect your backup' : 'Backup password'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (widget.confirm)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: Text(
-                "You'll need this password to restore. If you forget it, the "
-                "backup can't be opened, not even by us.",
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.confirm)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text(
+                  "You'll need this password to restore. If you forget it, the "
+                  "backup can't be opened, not even by us.",
+                ),
               ),
-            ),
-          TextField(
-            key: const ValueKey('backup_password'),
-            controller: _p1,
-            autofocus: true,
-            obscureText: !_show,
-            decoration: InputDecoration(
-              labelText: 'Password',
-              suffixIcon: IconButton(
-                tooltip: _show ? 'Hide password' : 'Show password',
-                icon: Icon(_show ? Icons.visibility_off : Icons.visibility),
-                onPressed: () => setState(() => _show = !_show),
-              ),
-            ),
-            onSubmitted: (_) => widget.confirm ? null : _submit(),
-          ),
-          if (widget.confirm)
             TextField(
-              key: const ValueKey('backup_password_confirm'),
-              controller: _p2,
+              key: const ValueKey('backup_password'),
+              controller: _p1,
+              autofocus: true,
               obscureText: !_show,
-              decoration: const InputDecoration(labelText: 'Type it again'),
-              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: 'Password',
+                suffixIcon: IconButton(
+                  tooltip: _show ? 'Hide password' : 'Show password',
+                  icon: Icon(_show ? Icons.visibility_off : Icons.visibility),
+                  onPressed: () => setState(() => _show = !_show),
+                ),
+              ),
+              onSubmitted: (_) => widget.confirm ? null : _submit(),
             ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(_error!,
-                  style: TextStyle(color: AppColors.roseInk(context.isDark))),
-            ),
-        ],
+            if (widget.confirm)
+              TextField(
+                key: const ValueKey('backup_password_confirm'),
+                controller: _p2,
+                obscureText: !_show,
+                decoration: const InputDecoration(labelText: 'Type it again'),
+                onSubmitted: (_) => _submit(),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(_error!,
+                    style: TextStyle(color: AppColors.roseInk(context.isDark))),
+              ),
+          ],
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),

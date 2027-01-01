@@ -86,7 +86,7 @@ void main() {
       expect(result.offsetCredit, 250);
       expect(result.netPayable, 1600);
       expect(result.remainingPeerDebt, 0);
-      expect(result.explanation, contains('Rs 250, so you pay Rs 1600'));
+      expect(result.explanation, contains('Rs 250, so you pay Rs 1,600'));
     });
 
     test('does not apply offset when toggle is false', () {

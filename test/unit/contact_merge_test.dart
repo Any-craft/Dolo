@@ -5,6 +5,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:dolo/core/contacts/contact_merge.dart';
 import 'package:dolo/core/database/app_database.dart';
 import 'package:dolo/core/database/tables.dart';
+import 'package:dolo/core/notifications/activity_feed.dart';
 import 'package:dolo/core/sync/group_cloud.dart';
 import 'package:dolo/core/sync/sync_service.dart';
 
@@ -149,5 +150,83 @@ void main() {
       {'group_id': 'g1', 'contact_id': 'c_sheeda', 'nickname': 'Sheeda', 'user_id': null},
     ], ownUid: 'me');
     expect(await db.query(DbTables.contacts, where: 'id = ?', whereArgs: ['c_sheeda']), isEmpty);
+  });
+
+  test('merging paid source split into unpaid destination preserves paid portion', () async {
+    final db = await _db();
+    await db.insert(DbTables.expenses, {
+      'id': 'mixed_exp', 'group_id': 'g1', 'payer_id': 'user_self', 'title': 'Dinner',
+      'category': 'Food', 'total_amount': 300, 'split_mode': 'exact',
+      'payment_method': 'Cash', 'is_settled': 0, 'is_trashed': 0,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    await db.insert(DbTables.expenseSplits, {
+      'id': 'mixed_from', 'expense_id': 'mixed_exp', 'contact_id': 'c_sheeda',
+      'share_amount': 100, 'is_paid': 1,
+    });
+    await db.insert(DbTables.expenseSplits, {
+      'id': 'mixed_to', 'expense_id': 'mixed_exp', 'contact_id': _real,
+      'share_amount': 200, 'is_paid': 0,
+    });
+
+    await ContactMerge.merge(from: 'c_sheeda', to: _real);
+
+    // Only the unpaid 200 should count in dues; the paid 100 stays paid.
+    final dues = await ActivityFeed.duesSummary();
+    final sheedaDue = dues.debtors.singleWhere((d) => d.contactId == _real);
+    expect(sheedaDue.amount, 200);
+
+    final splits = await db.query(DbTables.expenseSplits,
+        where: 'expense_id = ? AND contact_id = ?', whereArgs: ['mixed_exp', _real]);
+    expect(splits.fold<int>(0, (s, r) => s + (r['share_amount'] as int)), 300);
+  });
+
+  test('merging multiple same-state source splits into one destination split accumulates all amounts', () async {
+    final db = await _db();
+    await db.insert(DbTables.expenses, {
+      'id': 'multi_paid', 'group_id': 'g1', 'payer_id': 'user_self', 'title': 'Chai',
+      'category': 'Food', 'total_amount': 350, 'split_mode': 'exact',
+      'payment_method': 'Cash', 'is_settled': 1, 'is_trashed': 0,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    await db.insert(DbTables.expenseSplits, {
+      'id': 'mp_from_1', 'expense_id': 'multi_paid', 'contact_id': 'c_sheeda',
+      'share_amount': 100, 'is_paid': 1,
+    });
+    await db.insert(DbTables.expenseSplits, {
+      'id': 'mp_from_2', 'expense_id': 'multi_paid', 'contact_id': 'c_sheeda',
+      'share_amount': 50, 'is_paid': 1,
+    });
+    await db.insert(DbTables.expenseSplits, {
+      'id': 'mp_to', 'expense_id': 'multi_paid', 'contact_id': _real,
+      'share_amount': 200, 'is_paid': 1,
+    });
+
+    await ContactMerge.merge(from: 'c_sheeda', to: _real);
+
+    final splits = await db.query(DbTables.expenseSplits,
+        where: 'expense_id = ? AND contact_id = ?', whereArgs: ['multi_paid', _real]);
+    expect(splits.single['share_amount'], 350);
+    expect(splits.single['is_paid'], 1);
+  });
+
+  test('refuses merging user_self and resolves transitive alias chains', () async {
+    final db = await _db();
+    await _expense('self_exp', 'user_self', {'user_self': 100, _real: 100}, group: 'g1');
+    await ContactMerge.merge(from: 'user_self', to: _real);
+    expect(
+      (await db.query(DbTables.expenses, where: 'id = ?', whereArgs: ['self_exp'])).single['payer_id'],
+      'user_self',
+    );
+
+    // Transitive chain: B -> C first, then delayed A -> B resolves to C.
+    const cFinal = '44444444-4444-4444-4444-444444444444';
+    await _contact('c_old_a', 'Old A');
+    await _contact(cFinal, 'Final Sheeda', shadow: 0);
+    await ContactMerge.merge(from: _real, to: cFinal);
+    await ContactMerge.merge(from: 'c_old_a', to: _real);
+
+    expect(await ContactMerge.resolve(db, 'c_old_a'), cFinal);
+    expect(await ContactMerge.resolve(db, _real), cFinal);
   });
 }

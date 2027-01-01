@@ -63,6 +63,8 @@ class ReminderScheduler {
   }
 
   /// Next moment at [hour]:[minute] after [now]; for weekly, also on Sunday.
+  /// Uses calendar date arithmetic (not Duration(days: ...)) so local clock
+  /// time doesn't drift across DST transitions.
   static DateTime nextAt({
     required DateTime now,
     required int hour,
@@ -72,10 +74,12 @@ class ReminderScheduler {
     var at = DateTime(now.year, now.month, now.day, hour, minute);
     if (weekly) {
       final daysAhead = (weeklyDay - at.weekday) % 7;
-      at = at.add(Duration(days: daysAhead));
-      if (!at.isAfter(now)) at = at.add(const Duration(days: 7));
+      at = DateTime(now.year, now.month, now.day + daysAhead, hour, minute);
+      if (!at.isAfter(now)) {
+        at = DateTime(now.year, now.month, now.day + daysAhead + 7, hour, minute);
+      }
     } else if (!at.isAfter(now)) {
-      at = at.add(const Duration(days: 1));
+      at = DateTime(now.year, now.month, now.day + 1, hour, minute);
     }
     return at;
   }
@@ -89,8 +93,9 @@ class ReminderScheduler {
       final weekly = await AppSettingsStore.read(frequencyKey) == 'weekly';
       final time = (await AppSettingsStore.read(timeKey)) ?? '21:00';
       final parts = time.split(':');
-      final hour = int.tryParse(parts.first) ?? 21;
-      final minute = parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0;
+      final hour = (int.tryParse(parts.first) ?? 21).clamp(0, 23);
+      final minute =
+          (parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0).clamp(0, 59);
 
       final next = plan(
         enabled: enabled,

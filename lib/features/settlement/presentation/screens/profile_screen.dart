@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:dolo/core/widgets/dolo_app_bar.dart';
@@ -13,6 +14,9 @@ import 'package:share_plus/share_plus.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
+import '../../../../core/update/update_provider.dart';
+import '../../../../core/update/update_service.dart';
+import '../../../../core/widgets/update_available_dialog.dart';
 import '../../presentation/providers/profile_provider.dart';
 import '../../../trash/presentation/screens/trash_screen.dart';
 import '../../../settings/presentation/screens/storage_sync_screen.dart';
@@ -25,11 +29,76 @@ const String _qrCompatNotice =
     'update or re-login to JazzCash for a fresh QR — or share your Raast ID / IBAN. '
     'SadaPay does not show a built-in personal QR, and Easypaisa / NayaPay '
     'gallery scans can vary by bank app.';
-class ProfileScreen extends ConsumerWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  String? _verifiedQrPath;
+  bool _verifiedQrExists = true;
+  bool _checkingUpdate = false;
+
+  Future<void> _checkForUpdates() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      final result = await checkForUpdatesManually(ref);
+      if (!mounted) return;
+      if (result.hasUpdate && result.update != null) {
+        await UpdateAvailableDialog.show(context, ref, result.update!);
+      } else if (result.status == UpdateCheckStatus.error) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                result.errorMessage ??
+                    'Could not check for updates. Check your internet connection.',
+              ),
+            ),
+          );
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text("You're up to date (v${result.currentVersion})"),
+            ),
+          );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not check for updates. Check your internet connection.',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
+  }
+
+  void _scheduleQrExistenceCheck(String path) {
+    if (kIsWeb || path.isEmpty || _verifiedQrPath == path) return;
+    _verifiedQrPath = path;
+    _verifiedQrExists = true;
+    File(path).exists().then((exists) {
+      if (!mounted || _verifiedQrPath != path) return;
+      if (!exists && _verifiedQrExists) {
+        setState(() => _verifiedQrExists = false);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final profile = ref.watch(profileProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -37,8 +106,9 @@ class ProfileScreen extends ConsumerWidget {
     final String phone = profile.phone;
     final String raastId = profile.raastId.trim();
     final String raastQrImagePath = profile.raastQrImagePath.trim();
+    _scheduleQrExistenceCheck(raastQrImagePath);
     final bool hasQrImage =
-        raastQrImagePath.isNotEmpty && File(raastQrImagePath).existsSync();
+        !kIsWeb && raastQrImagePath.isNotEmpty && _verifiedQrExists;
     final String bankName = profile.bankName;
     final String avatarInitial =
         name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : 'U';
@@ -73,13 +143,13 @@ class ProfileScreen extends ConsumerWidget {
               isDark: isDark,
               child: Column(
                 children: [
-                  const Text(
+                  Text(
                     'PAY ME QR',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 1.5,
-                      color: AppColors.textLightMuted,
+                      color: AppColors.muted(isDark),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -94,7 +164,7 @@ class ProfileScreen extends ConsumerWidget {
                         borderRadius:
                             BorderRadius.circular(AppDimensions.cardRadius),
                         border: Border.all(
-                            color: AppColors.lightBorder, width: 1.5),
+                            color: AppColors.border(isDark), width: 1.5),
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(12),
@@ -103,6 +173,13 @@ class ProfileScreen extends ConsumerWidget {
                           width: 210,
                           height: 210,
                           fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const SizedBox(
+                            width: 210,
+                            height: 210,
+                            child: Center(
+                              child: Icon(Icons.broken_image_outlined, size: 40),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -110,9 +187,9 @@ class ProfileScreen extends ConsumerWidget {
                       const SizedBox(height: 12),
                       Text(
                         'Raast ID: $raastId',
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            color: AppColors.textLightMuted,
+                            color: AppColors.muted(isDark),
                             fontSize: 13),
                       ),
                     ],
@@ -140,7 +217,7 @@ class ProfileScreen extends ConsumerWidget {
                         label: const Text('Share QR / Raast ID'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.mint,
-                          foregroundColor: Colors.white,
+                          foregroundColor: AppColors.textLightPrimary,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(
                                 AppDimensions.ctaRadius),
@@ -191,13 +268,13 @@ class ProfileScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'PAYMENT DETAILS',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 1.5,
-                      color: AppColors.textLightMuted,
+                      color: AppColors.muted(isDark),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -279,6 +356,13 @@ class ProfileScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
+                  const Divider(height: 1),
+                  _UpdateSettingsRow(
+                    isDark: isDark,
+                    checking: _checkingUpdate,
+                    version: ref.watch(currentAppVersionProvider).valueOrNull,
+                    onTap: _checkForUpdates,
+                  ),
                 ],
               ),
             ),
@@ -355,7 +439,7 @@ class ProfileScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _EditProfileSheet(ref: ref),
+      builder: (_) => const _EditProfileSheet(),
     );
   }
 }
@@ -405,29 +489,38 @@ class _DetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label,
-            style: const TextStyle(color: AppColors.textLightMuted)),
-        Row(
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: isDark
-                      ? AppColors.textDarkPrimary
-                      : AppColors.textLightPrimary),
-            ),
-            if (onCopy != null) ...[
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: onCopy,
-                child: const Icon(Icons.copy_rounded,
-                    size: 14, color: AppColors.textLightMuted),
+        Text(label, style: TextStyle(color: AppColors.muted(isDark))),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Flexible(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isDark
+                          ? AppColors.textDarkPrimary
+                          : AppColors.textLightPrimary),
+                ),
               ),
+              if (onCopy != null)
+                IconButton(
+                  tooltip: 'Copy $label',
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.only(left: 4),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  onPressed: onCopy,
+                  icon: Icon(Icons.copy_rounded,
+                      size: 16, color: AppColors.muted(isDark)),
+                ),
             ],
-          ],
+          ),
         ),
       ],
     );
@@ -468,8 +561,71 @@ class _SettingsRow extends StatelessWidget {
                 ? AppColors.textDarkPrimary
                 : AppColors.textLightPrimary),
       ),
-      trailing: const Icon(Icons.chevron_right_rounded,
-          color: AppColors.textLightMuted),
+      trailing: Icon(Icons.chevron_right_rounded,
+          color: AppColors.muted(isDark)),
+      contentPadding: EdgeInsets.zero,
+    );
+  }
+}
+
+class _UpdateSettingsRow extends StatelessWidget {
+  final bool isDark;
+  final bool checking;
+  final String? version;
+  final VoidCallback onTap;
+
+  const _UpdateSettingsRow({
+    required this.isDark,
+    required this.checking,
+    required this.version,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: checking ? null : onTap,
+      leading: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: AppColors.selectedFill(isDark),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(
+          Icons.system_update_rounded,
+          color: AppColors.selectedInk(isDark),
+          size: 20,
+        ),
+      ),
+      title: Text(
+        'Check for Updates',
+        style: TextStyle(
+          fontWeight: FontWeight.w500,
+          color: isDark
+              ? AppColors.textDarkPrimary
+              : AppColors.textLightPrimary,
+        ),
+      ),
+      subtitle: version != null
+          ? Text(
+              'Current version v$version',
+              style: AppTypography.caption.copyWith(
+                color: AppColors.muted(isDark),
+                fontSize: 12,
+              ),
+            )
+          : null,
+      trailing: checking
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.muted(isDark),
+            ),
       contentPadding: EdgeInsets.zero,
     );
   }
@@ -478,8 +634,7 @@ class _SettingsRow extends StatelessWidget {
 // ─── Edit Profile Bottom Sheet ───────────────────────────────────────────────
 
 class _EditProfileSheet extends ConsumerStatefulWidget {
-  final WidgetRef ref;
-  const _EditProfileSheet({required this.ref});
+  const _EditProfileSheet();
 
   @override
   ConsumerState<_EditProfileSheet> createState() =>
@@ -538,65 +693,67 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
               top: Radius.circular(AppDimensions.radiusXL)),
         ),
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Edit Profile',
-                style:
-                    TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            const Text(
-              'Update your details below. Import your bank QR from the Profile card.',
-              style: TextStyle(
-                  color: AppColors.textLightMuted, fontSize: 13),
-            ),
-            const SizedBox(height: 20),
-            _Field(
-              controller: _nameCtrl,
-              label: 'Full Name',
-              hint: 'Enter your full name',
-            ),
-            const SizedBox(height: 12),
-            _Field(
-              controller: _phoneCtrl,
-              label: 'Phone (for WhatsApp)',
-              hint: 'e.g. 0300 1234567',
-              keyboardType: TextInputType.phone,
-            ),
-            const SizedBox(height: 12),
-            _Field(
-              controller: _raastCtrl,
-              label: 'Raast ID / IBAN',
-              hint: 'e.g. 03001234567 or PK...',
-              keyboardType: TextInputType.text,
-            ),
-            const SizedBox(height: 12),
-            _Field(
-              controller: _bankCtrl,
-              label: 'Bank / Wallet',
-              hint: 'e.g. SadaPay, JazzCash',
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: AppDimensions.ctaHeight,
-              child: ElevatedButton(
-                onPressed: _save,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.mint,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius:
-                          BorderRadius.circular(AppDimensions.ctaRadius)),
-                  elevation: 0,
-                ),
-                child: const Text('Save changes',
-                    style: TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w700)),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Edit Profile',
+                  style:
+                      TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                'Update your details below. Import your bank QR from the Profile card.',
+                style: TextStyle(
+                    color: AppColors.muted(isDark), fontSize: 13),
               ),
-            ),
-          ],
+              const SizedBox(height: 20),
+              _Field(
+                controller: _nameCtrl,
+                label: 'Full Name',
+                hint: 'Enter your full name',
+              ),
+              const SizedBox(height: 12),
+              _Field(
+                controller: _phoneCtrl,
+                label: 'Phone (for WhatsApp)',
+                hint: 'e.g. 0300 1234567',
+                keyboardType: TextInputType.phone,
+              ),
+              const SizedBox(height: 12),
+              _Field(
+                controller: _raastCtrl,
+                label: 'Raast ID / IBAN',
+                hint: 'e.g. 03001234567 or PK...',
+                keyboardType: TextInputType.text,
+              ),
+              const SizedBox(height: 12),
+              _Field(
+                controller: _bankCtrl,
+                label: 'Bank / Wallet',
+                hint: 'e.g. SadaPay, JazzCash',
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                height: AppDimensions.ctaHeight,
+                child: ElevatedButton(
+                  onPressed: _save,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.mint,
+                    foregroundColor: AppColors.textLightPrimary,
+                    shape: RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppDimensions.ctaRadius)),
+                    elevation: 0,
+                  ),
+                  child: const Text('Save changes',
+                      style: TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -761,9 +918,10 @@ class _QrCropDialog extends StatefulWidget {
 class _QrCropDialogState extends State<_QrCropDialog> {
   final GlobalKey _cropKey = GlobalKey();
   bool _saving = false;
+  bool _imageReady = false;
 
   Future<void> _saveCrop() async {
-    if (_saving) return;
+    if (_saving || !_imageReady) return;
     setState(() => _saving = true);
     try {
       final boundary =
@@ -791,7 +949,7 @@ class _QrCropDialogState extends State<_QrCropDialog> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppDimensions.cardRadius),
       ),
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -828,15 +986,33 @@ class _QrCropDialogState extends State<_QrCropDialog> {
                   height: 240,
                   child: ColoredBox(
                     color: Colors.white,
-                    child: InteractiveViewer(
-                      minScale: 0.8,
-                      maxScale: 5.0,
-                      boundaryMargin: const EdgeInsets.all(120),
-                      child: Image.file(
-                        File(widget.sourcePath),
-                        fit: BoxFit.contain,
-                      ),
-                    ),
+                    child: kIsWeb
+                        ? const Center(
+                            child: Text(
+                              'QR cropping is supported on mobile devices.',
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        : InteractiveViewer(
+                            minScale: 0.8,
+                            maxScale: 5.0,
+                            boundaryMargin: const EdgeInsets.all(120),
+                            child: Image.file(
+                              File(widget.sourcePath),
+                              fit: BoxFit.contain,
+                              frameBuilder: (_, child, frame, __) {
+                                if (frame != null && !_imageReady) {
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    if (mounted && !_imageReady) {
+                                      setState(() => _imageReady = true);
+                                    }
+                                  });
+                                }
+                                return child;
+                              },
+                            ),
+                          ),
                   ),
                 ),
               ),
@@ -869,10 +1045,11 @@ class _QrCropDialogState extends State<_QrCropDialog> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: _saving ? null : _saveCrop,
+                    onPressed:
+                        (_saving || !_imageReady || kIsWeb) ? null : _saveCrop,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.mint,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppColors.textLightPrimary,
                       elevation: 0,
                     ),
                     child: Text(_saving ? 'Saving...' : 'Save QR'),
@@ -943,7 +1120,7 @@ class _NoImportedQr extends StatelessWidget {
               label: const Text('Copy Raast ID'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.mint,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.textLightPrimary,
                 shape: RoundedRectangleBorder(
                   borderRadius:
                       BorderRadius.circular(AppDimensions.ctaRadius),

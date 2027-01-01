@@ -207,7 +207,8 @@ Future<void> showGroupSignInSheet(
                 // Keep the sheet open until sync is on, so callers that await
                 // this sheet see the result.
                 final ok = await _turnOnSync(context);
-                if (sheetContext.mounted) Navigator.pop(sheetContext);
+                if (!sheetContext.mounted) return;
+                Navigator.pop(sheetContext);
                 if (ok) onSyncOn?.call();
               }),
               const SizedBox(height: 8),

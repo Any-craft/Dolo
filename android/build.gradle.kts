@@ -21,6 +21,10 @@ subprojects {
     afterEvaluate {
         extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.apply {
             if ((compileSdk ?: 0) < 36) compileSdk = 36
+            // AGP 9.3.1 lintVital calls JDK 21 List.removeLast(), crashing on JDK 17.
+            lint {
+                checkReleaseBuilds = false
+            }
         }
     }
 }

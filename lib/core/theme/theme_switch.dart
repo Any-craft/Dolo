@@ -69,12 +69,12 @@ class ThemeSwitch extends ConsumerWidget {
                 colors: isDark ? _nightTrack : _dayTrack,
               ),
               border: Border.all(
-                color: Colors.white.withOpacity(0.45),
+                color: Colors.white.withValues(alpha: 0.45),
                 width: 1.5,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.18),
+                  color: Colors.black.withValues(alpha: 0.18),
                   blurRadius: 6,
                   offset: const Offset(0, 2),
                 ),
@@ -170,7 +170,7 @@ class _Sun extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFBBF24).withOpacity(0.7),
+            color: const Color(0xFFFBBF24).withValues(alpha: 0.7),
             blurRadius: 10,
             spreadRadius: 1,
           ),
@@ -207,7 +207,7 @@ class _Moon extends StatelessWidget {
         color: const Color(0xFFF1F5F9),
         boxShadow: [
           BoxShadow(
-            color: Colors.white.withOpacity(0.45),
+            color: Colors.white.withValues(alpha: 0.45),
             blurRadius: 10,
             spreadRadius: 1,
           ),

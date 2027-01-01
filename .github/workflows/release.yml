@@ -1,0 +1,171 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0); defaults to current ref name'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Signed APK & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag and checkout ref
+        id: ref
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+            git fetch --tags --force
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              echo "Checking out existing tag ${TAG}"
+              git checkout --detach "refs/tags/${TAG}"
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          COMMIT_SHA="$(git rev-parse HEAD)"
+          SAFE_TAG="$(printf '%s' "$TAG" | sed 's/[^A-Za-z0-9._-]/-/g')"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "safe_tag=${SAFE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=${COMMIT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Validate Android signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=()
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && missing+=("ANDROID_KEYSTORE_BASE64")
+          [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [ -z "$ANDROID_KEY_ALIAS" ] && missing+=("ANDROID_KEY_ALIAS")
+          [ -z "$ANDROID_KEY_PASSWORD" ] && missing+=("ANDROID_KEY_PASSWORD")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required Android release signing secret(s): ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Decode Android keystore and write key.properties
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/dolo-release.jks
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          def escape_java_prop_value(value: str) -> str:
+              escaped = (
+                  value.replace("\\", "\\\\")
+                  .replace("\t", "\\t")
+                  .replace("\n", "\\n")
+                  .replace("\r", "\\r")
+                  .replace("\f", "\\f")
+              )
+              if escaped.startswith(" "):
+                  escaped = "\\" + escaped
+              return escaped
+
+          lines = [
+              f"storePassword={escape_java_prop_value(os.environ['ANDROID_KEYSTORE_PASSWORD'])}",
+              f"keyPassword={escape_java_prop_value(os.environ['ANDROID_KEY_PASSWORD'])}",
+              f"keyAlias={escape_java_prop_value(os.environ['ANDROID_KEY_ALIAS'])}",
+              "storeFile=app/dolo-release.jks",
+          ]
+          Path("android/key.properties").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+      - name: Prepare .env
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          cp .env.example .env
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          env_path = Path(".env")
+          lines = env_path.read_text(encoding="utf-8").splitlines()
+          overrides = {
+              k: os.environ.get(k, "")
+              for k in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "GOOGLE_WEB_CLIENT_ID")
+              if os.environ.get(k)
+          }
+          if overrides:
+              seen = set()
+              updated = []
+              for line in lines:
+                  key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else None
+                  if key in overrides:
+                      updated.append(f"{key}={overrides[key]}")
+                      seen.add(key)
+                  else:
+                      updated.append(line)
+              for key, val in overrides.items():
+                  if key not in seen:
+                      updated.append(f"{key}={val}")
+              env_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Prepare versioned APK artifact
+        id: artifact
+        env:
+          SAFE_TAG: ${{ steps.ref.outputs.safe_tag }}
+        run: |
+          SRC="build/app/outputs/flutter-apk/app-release.apk"
+          DEST="build/app/outputs/flutter-apk/Dolo-${SAFE_TAG}.apk"
+          mv "$SRC" "$DEST"
+          echo "apk_path=${DEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ref.outputs.tag }}
+          target_commitish: ${{ steps.ref.outputs.commit_sha }}
+          generate_release_notes: true
+          files: ${{ steps.artifact.outputs.apk_path }}
+
+      - name: Clean up sensitive build files
+        if: always()
+        run: rm -f android/app/dolo-release.jks android/key.properties .env

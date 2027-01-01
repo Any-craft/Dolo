@@ -96,7 +96,7 @@ class SettleUpPicker extends ConsumerWidget {
                     padding: EdgeInsets.all(24),
                     child: Center(child: CircularProgressIndicator()),
                   ),
-                  error: (_, __) => _Message(
+                  error: (_, __) => const _Message(
                     icon: Icons.error_outline_rounded,
                     title: "Couldn't load your dues",
                     body: 'Close this and try again.',

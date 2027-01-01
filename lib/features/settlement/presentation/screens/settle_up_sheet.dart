@@ -38,7 +38,7 @@ class SettleUpSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rootContext = context;
+    final rootNavContext = Navigator.of(context, rootNavigator: true).context;
     final state = ref.watch(settleUpProvider(peerId));
     final notifier = ref.read(settleUpProvider(peerId).notifier);
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -88,6 +88,18 @@ class SettleUpSheet extends ConsumerWidget {
                         padding: EdgeInsets.symmetric(vertical: 24),
                         child: Center(child: CircularProgressIndicator()),
                       )
+                    else if (state.loadError != null && state.bills.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          state.loadError!,
+                          style: TextStyle(
+                            color: AppColors.roseInk(context.isDark),
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      )
                     else if (state.bills.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 16),
@@ -130,7 +142,9 @@ class SettleUpSheet extends ConsumerWidget {
                         final path = await ImageCompressorHelper.pickAndCompressImage(
                           source: ImageSource.gallery,
                         );
-                        if (path != null) notifier.setReceiptImage(path);
+                        if (path != null && context.mounted) {
+                          notifier.setReceiptImage(path);
+                        }
                       },
                     ),
                     const SizedBox(height: 24),
@@ -165,8 +179,9 @@ class SettleUpSheet extends ConsumerWidget {
                         }
                         if (!context.mounted) return;
                         Navigator.pop(context);
+                        if (!rootNavContext.mounted) return;
                         ReceiptViewScreen.show(
-                          rootContext,
+                          rootNavContext,
                           peerId: peerId,
                           peerName: state.peerName.isNotEmpty ? state.peerName : peerName,
                           amountRs: amount,
@@ -205,16 +220,21 @@ class _SheetHeader extends StatelessWidget {
             child: Icon(Icons.handshake_rounded, color: AppColors.selectedInk(context.isDark), size: 20),
           ),
           const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Settle up',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-              Text('with $peerName',
-                  style: TextStyle(fontSize: 13, color: AppColors.muted(context.isDark))),
-            ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Settle up',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                Text(
+                  'with $peerName',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: AppColors.muted(context.isDark)),
+                ),
+              ],
+            ),
           ),
-          const Spacer(),
           IconButton(
             onPressed: () => Navigator.pop(context),
             icon: const Icon(Icons.close),
@@ -237,7 +257,7 @@ class _CounterDebtBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.selectedFill(context.isDark),
         borderRadius: BorderRadius.circular(AppDimensions.radiusMD),
-        border: Border.all(color: AppColors.mint.withOpacity(0.3)),
+        border: Border.all(color: AppColors.mint.withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
@@ -245,7 +265,7 @@ class _CounterDebtBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Counter-debt offset: -Rs $offset applied automatically',
+              'Counter-debt offset: -${formatRs(offset)} applied automatically',
               style: TextStyle(
                   color: AppColors.selectedInk(context.isDark),
                   fontSize: 13,
@@ -408,7 +428,9 @@ class _MethodChip extends StatelessWidget {
             Icon(
               icon,
               size: 18,
-              color: isSelected ? Colors.white : AppColors.muted(context.isDark),
+              color: isSelected
+                  ? AppColors.textLightPrimary
+                  : AppColors.muted(context.isDark),
             ),
             const SizedBox(width: 6),
             Text(
@@ -416,7 +438,9 @@ class _MethodChip extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 14,
-                color: isSelected ? Colors.white : AppColors.ink(context.isDark),
+                color: isSelected
+                    ? AppColors.textLightPrimary
+                    : AppColors.ink(context.isDark),
               ),
             ),
           ],
@@ -501,9 +525,12 @@ class _WalletButton extends StatelessWidget {
                   size: 18, color: color),
             ),
             const SizedBox(height: 4),
-            Text(name,
-                style: const TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w600)),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+            ),
           ],
         ),
       ),
@@ -564,17 +591,23 @@ class _CopyRaastRow extends StatelessWidget {
           color: AppColors.selectedFill(context.isDark),
           borderRadius: BorderRadius.circular(AppDimensions.radiusMD),
           border:
-              Border.all(color: AppColors.mint.withOpacity(0.3)),
+              Border.all(color: AppColors.mint.withValues(alpha: 0.3)),
         ),
         child: Row(
           children: [
             const Icon(Icons.copy_rounded, color: AppColors.mint, size: 18),
             const SizedBox(width: 10),
-            Text(label,
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     color: AppColors.selectedInk(context.isDark),
                     fontWeight: FontWeight.w600,
-                    fontSize: 13)),
+                    fontSize: 13),
+              ),
+            ),
           ],
         ),
       ),
@@ -684,7 +717,7 @@ class _ConfirmCTA extends StatelessWidget {
             onPressed: onConfirm,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.mint,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.textLightPrimary,
               shape: RoundedRectangleBorder(
                   borderRadius:
                       BorderRadius.circular(AppDimensions.radiusLG)),
@@ -695,7 +728,7 @@ class _ConfirmCTA extends StatelessWidget {
                     width: 22,
                     height: 22,
                     child: CircularProgressIndicator(
-                      color: Colors.white,
+                      color: AppColors.textLightPrimary,
                       strokeWidth: 2.5,
                     ),
                   )

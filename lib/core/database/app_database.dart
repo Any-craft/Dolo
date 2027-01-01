@@ -19,9 +19,16 @@ class AppDatabase {
 
   Future<Database> get database async {
     if (_db != null) return _db!;
-    _initDbFuture ??= _initDatabase();
-    _db = await _initDbFuture;
-    return _db!;
+    final future = _initDbFuture ??= _initDatabase();
+    try {
+      _db = await future;
+      return _db!;
+    } catch (_) {
+      if (identical(_initDbFuture, future)) {
+        _initDbFuture = null;
+      }
+      rethrow;
+    }
   }
 
   Future<Database> _initDatabase() async {
@@ -89,9 +96,10 @@ class AppDatabase {
   /// Close database instance when needed
   Future<void> close() async {
     final db = _db;
+    _db = null;
+    _initDbFuture = null;
     if (db != null) {
       await db.close();
-      _db = null;
     }
   }
 }

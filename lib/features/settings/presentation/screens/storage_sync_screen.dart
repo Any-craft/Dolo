@@ -375,7 +375,7 @@ class _StorageSyncScreenState extends State<StorageSyncScreen> {
 
                 // ── Backup and restore (Module 21) ──
                 _SectionLabel('BACKUP & RESTORE', muted: muted),
-                const BackupCard(),
+                BackupCard(onRestored: _load),
                 const SizedBox(height: 24),
 
                 // ── Section 3: Group sync ──
@@ -390,14 +390,14 @@ class _StorageSyncScreenState extends State<StorageSyncScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(
-                          color: AppColors.mintSquircleBg,
+                          color: AppColors.selectedFill(isDark),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.verified_user_rounded,
-                                size: 14, color: AppColors.mint),
+                            Icon(Icons.verified_user_rounded,
+                                size: 14, color: AppColors.selectedInk(isDark)),
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
@@ -405,7 +405,7 @@ class _StorageSyncScreenState extends State<StorageSyncScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.caption.copyWith(
-                                  color: AppColors.mint,
+                                  color: AppColors.selectedInk(isDark),
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -415,7 +415,9 @@ class _StorageSyncScreenState extends State<StorageSyncScreen> {
                       ),
                       const SizedBox(height: 14),
                       _AccountRow(
-                        onChanged: () => setState(() {}),
+                        onChanged: () {
+                          if (mounted) setState(() {});
+                        },
                       ),
                       const SizedBox(height: 16),
                       Row(
@@ -446,7 +448,7 @@ class _StorageSyncScreenState extends State<StorageSyncScreen> {
                           onPressed: _syncing ? null : _syncNow,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.mint,
-                            foregroundColor: Colors.white,
+                            foregroundColor: AppColors.textLightPrimary,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(
@@ -459,13 +461,13 @@ class _StorageSyncScreenState extends State<StorageSyncScreen> {
                                   height: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Colors.white,
+                                    color: AppColors.textLightPrimary,
                                   ),
                                 )
                               : Text(
                                   'Sync now',
-                                  style: AppTypography.cardTitle
-                                      .copyWith(color: Colors.white),
+                                  style: AppTypography.cardTitle.copyWith(
+                                      color: AppColors.textLightPrimary),
                                 ),
                         ),
                       ),
@@ -601,6 +603,7 @@ class _AccountRow extends StatelessWidget {
     );
     if (ok != true) return;
     await SyncService.instance.signOut();
+    if (!context.mounted) return;
     onChanged();
   }
 
@@ -632,6 +635,7 @@ class _AccountRow extends StatelessWidget {
               ? () => _confirmSignOut(context)
               : () async {
                   await signInForGroups(context);
+                  if (!context.mounted) return;
                   onChanged();
                 },
           child: Text(signedIn ? 'Sign out' : 'Sign in with Google'),

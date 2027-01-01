@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
+import '../../../../core/utils/money.dart';
 
 /// Floating card under the green header: what you'll get, what you'll give,
 /// and how many settlements are done.
@@ -22,7 +22,6 @@ class HomeSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final rs = NumberFormat('#,###');
     final card = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final line = isDark ? AppColors.darkPillInactive : AppColors.lightPillInactive;
     final muted = isDark ? AppColors.textDarkMuted : AppColors.textLightMuted;
@@ -32,7 +31,7 @@ class HomeSummaryCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                'Rs ${rs.format(value)}',
+                formatRs(value),
                 style: AppTypography.rupeeAmount.copyWith(
                   color: color,
                   fontSize: 20,
@@ -56,7 +55,7 @@ class HomeSummaryCard extends StatelessWidget {
         border: Border.all(color: line),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.35 : 0.08),
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),

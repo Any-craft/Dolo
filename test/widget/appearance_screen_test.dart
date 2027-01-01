@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dolo/app.dart';
-import 'package:dolo/core/constants/app_icons_config.dart';
-import 'package:dolo/core/providers/app_icon_provider.dart';
 import 'package:dolo/core/providers/appearance_provider.dart';
 import 'package:dolo/features/settings/presentation/screens/appearance_screen.dart';
 

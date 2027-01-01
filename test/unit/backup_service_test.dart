@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:dolo/core/backup/backup_service.dart';
+import 'package:dolo/core/contacts/contact_merge.dart';
 import 'package:dolo/core/database/app_database.dart';
 import 'package:dolo/core/database/tables.dart';
+import 'package:dolo/core/notifications/notification_store.dart';
 
 import '../helpers/test_database.dart';
 
@@ -93,4 +95,69 @@ void main() {
   test('backup file name has the date', () {
     expect(BackupService.fileName(DateTime(2026, 12, 3)), 'dolo-backup-2026-12-03.dolo');
   });
+
+  test('backup and restore round-trips contact_aliases and notifications', () async {
+    await _seed();
+    final db = await AppDatabase.instance.database;
+    await ContactMerge.ensureAliasTable(db);
+    await NotificationStore.ensureTable(db);
+    await db.insert(ContactMerge.aliasTable, {
+      'from_id': 'c_old_shadow',
+      'to_id': 'c_sheeda',
+      'merged_at': DateTime.now().toIso8601String(),
+    });
+    await NotificationStore.add(
+      dedupeKey: 'bk_test_1',
+      kind: NotificationKind.overdue,
+      title: 'Test reminder',
+      body: 'Sheeda owes you',
+    );
+
+    final bytes = await BackupService.encrypt(await BackupService.collect(), 'pass123');
+
+    // Mutate local state with stale alias & notification, then restore.
+    await db.delete(ContactMerge.aliasTable);
+    await db.delete(NotificationStore.table);
+    await db.insert(ContactMerge.aliasTable, {
+      'from_id': 'c_stale',
+      'to_id': 'user_self',
+      'merged_at': DateTime.now().toIso8601String(),
+    });
+
+    final decoded = await BackupService.decrypt(bytes, 'pass123');
+    await BackupService.restore(decoded);
+
+    final aliases = await db.query(ContactMerge.aliasTable);
+    expect(aliases.map((r) => r['from_id']), ['c_old_shadow']);
+    final notifs = await db.query(NotificationStore.table);
+    expect(notifs.map((r) => r['dedupe_key']), ['bk_test_1']);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('decrypt rejects excessive KDF iterations or unsupported cipher', () async {
+    final excessive = utf8.encode(jsonEncode({
+      'format': BackupService.format,
+      'version': BackupService.version,
+      'kdf': {'name': 'pbkdf2-sha256', 'iterations': 99999999, 'salt': base64Encode(List.filled(24, 1))},
+      'cipher': 'aes-256-gcm',
+      'nonce': base64Encode(List.filled(12, 1)),
+      'mac': base64Encode(List.filled(16, 1)),
+      'data': base64Encode([1, 2, 3]),
+    }));
+    await expectLater(
+      BackupService.decrypt(excessive, 'pw'),
+      throwsA(isA<BackupException>()),
+    );
+
+    await _seed();
+    final validBytes =
+        await BackupService.encrypt(await BackupService.collect(), 'pw');
+    final tampered =
+        jsonDecode(utf8.decode(validBytes)) as Map<String, dynamic>;
+    tampered['cipher'] = 'none';
+    final badCipher = utf8.encode(jsonEncode(tampered));
+    await expectLater(
+      BackupService.decrypt(badCipher, 'pw'),
+      throwsA(isA<BackupException>()),
+    );
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }

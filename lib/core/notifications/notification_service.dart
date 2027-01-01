@@ -19,11 +19,18 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   bool _ready = false;
 
-  /// Payload of a notification the user tapped. The main screen listens
+  /// Payload of an inbox notification the user tapped. The start gate listens
   /// and opens the inbox.
   final ValueNotifier<String?> tapped = ValueNotifier<String?>(null);
 
+  /// Set to true when the user taps an "app_update" notification (warm or
+  /// cold start). Kept separate from [tapped] so the inbox listener doesn't
+  /// hijack update taps.
+  final ValueNotifier<bool> updateTapped = ValueNotifier<bool>(false);
+
   static const String inboxPayload = 'inbox';
+  static const String updatePayload = 'app_update';
+  static const int updateNotificationId = 1002;
 
   bool get isSupported =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -42,6 +49,29 @@ class NotificationService {
     android: _androidReminder,
     iOS: DarwinNotificationDetails(),
   );
+
+  static const AndroidNotificationDetails _androidUpdate =
+      AndroidNotificationDetails(
+    'dolo_updates',
+    'App updates',
+    channelDescription: 'Notifications when a new version of Dolo is available',
+    importance: Importance.defaultImportance,
+    priority: Priority.defaultPriority,
+    color: Color(0xFF12B76A),
+  );
+
+  static const NotificationDetails _updateDetails = NotificationDetails(
+    android: _androidUpdate,
+    iOS: DarwinNotificationDetails(),
+  );
+
+  void _handlePayload(String? payload) {
+    if (payload == updatePayload) {
+      updateTapped.value = true;
+    } else {
+      tapped.value = payload ?? inboxPayload;
+    }
+  }
 
   Future<void> init() async {
     if (_ready || !isSupported) return;
@@ -64,14 +94,13 @@ class NotificationService {
             requestSoundPermission: false,
           ),
         ),
-        onDidReceiveNotificationResponse: (r) =>
-            tapped.value = r.payload ?? inboxPayload,
+        onDidReceiveNotificationResponse: (r) => _handlePayload(r.payload),
       );
 
       // App opened by tapping a notification while it was closed.
       final launch = await _plugin.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp ?? false) {
-        tapped.value = launch!.notificationResponse?.payload ?? inboxPayload;
+        _handlePayload(launch!.notificationResponse?.payload);
       }
       _ready = true;
     } catch (e) {
@@ -125,6 +154,23 @@ class NotificationService {
           ? DateTimeComponents.dayOfWeekAndTime
           : DateTimeComponents.time,
       payload: inboxPayload,
+    );
+  }
+
+  /// Shows a one-shot notification informing the user of a new app release.
+  Future<void> showUpdateAvailable({
+    required String title,
+    required String body,
+  }) async {
+    if (!isSupported) return;
+    await init();
+    if (!_ready) return;
+    await _plugin.show(
+      updateNotificationId,
+      title,
+      body,
+      _updateDetails,
+      payload: updatePayload,
     );
   }
 

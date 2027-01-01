@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../config/app_config.dart';
 import '../database/app_database.dart';
 import '../database/tables.dart';
@@ -28,7 +30,16 @@ class SyncService {
   SyncService._();
 
   static const String supabaseUserIdKey = 'supabase_user_id';
+
+  /// Retained across sign-out so offline group edits still translate
+  /// `user_self` to the user's real Supabase UID instead of queuing literal
+  /// `'user_self'` into `sync_journal`.
+  static const String lastSupabaseUserIdKey = 'last_supabase_user_id';
+
   Future<GoogleSignInResult>? _inFlight;
+  Future<SyncResult>? _syncInFlight;
+  int _syncGeneration = 0;
+  int _activeSyncGeneration = 0;
   bool _googleReady = false;
 
   bool get isConfigured {
@@ -91,7 +102,7 @@ class SyncService {
       return const GoogleSignInResult.failed('Group sync is not set up in this build.');
     }
     final existing = client.auth.currentUser;
-    if (existing != null) {
+    if (existing != null && !existing.isAnonymous) {
       await _saveUserId(existing.id);
       return GoogleSignInResult.signedIn(existing.id);
     }
@@ -105,6 +116,11 @@ class SyncService {
           redirectTo: Uri.base.origin,
         );
         return const GoogleSignInResult.redirecting();
+      }
+
+      if (!Platform.isAndroid && !Platform.isIOS) {
+        return const GoogleSignInResult.failed(
+            'Google sign-in is only supported on Android, iOS, and Web.');
       }
 
       final webClientId = AppConfig.googleWebClientId;
@@ -173,16 +189,28 @@ class SyncService {
     } catch (_) {}
   }
 
-  /// Local-only check. Returns the saved Supabase user id if available.
-  Future<String?> storedUserId() async {
+  /// Local-only check. Returns the saved Supabase user id if available,
+  /// or falls back to the last signed-in id when [includeLastKnown] is true
+  /// (used for translating `user_self` on offline edits after sign-out).
+  Future<String?> storedUserId({bool includeLastKnown = false}) async {
     try {
       final db = await AppDatabase.instance.database;
       final rows = await db.rawQuery(
         'SELECT value FROM "${DbTables.appSettings}" WHERE key = ? LIMIT 1',
         [supabaseUserIdKey],
       );
-      if (rows.isEmpty) return null;
-      return rows.first['value'] as String?;
+      if (rows.isNotEmpty) {
+        final v = rows.first['value'] as String?;
+        if (v != null && v.isNotEmpty) return v;
+      }
+      if (!includeLastKnown) return null;
+      final last = await db.rawQuery(
+        'SELECT value FROM "${DbTables.appSettings}" WHERE key = ? LIMIT 1',
+        [lastSupabaseUserIdKey],
+      );
+      if (last.isEmpty) return null;
+      final v = last.first['value'] as String?;
+      return (v != null && v.isNotEmpty) ? v : null;
     } catch (_) {
       return null;
     }
@@ -195,11 +223,44 @@ class SyncService {
         'INSERT OR REPLACE INTO "${DbTables.appSettings}" (key, value) VALUES (?, ?)',
         [supabaseUserIdKey, userId],
       );
+      await db.rawInsert(
+        'INSERT OR REPLACE INTO "${DbTables.appSettings}" (key, value) VALUES (?, ?)',
+        [lastSupabaseUserIdKey, userId],
+      );
     } catch (_) {}
   }
 
   /// Synchronize pending local group changes to Supabase and pull remote changes.
+  ///
+  /// If called while another sync is already in flight, waits for the active
+  /// run and triggers a follow-up sync so groups or events added mid-sync
+  /// (e.g. via `GroupCloud.join`) are never skipped.
   Future<SyncResult> syncAll() async {
+    final neededGeneration = ++_syncGeneration;
+    while (true) {
+      final inFlight = _syncInFlight;
+      if (inFlight != null) {
+        if (_activeSyncGeneration >= neededGeneration) {
+          return inFlight;
+        }
+        await inFlight;
+        continue;
+      }
+      final runGeneration = _syncGeneration;
+      _activeSyncGeneration = runGeneration;
+      final run = _syncAllImpl();
+      _syncInFlight = run;
+      try {
+        return await run;
+      } finally {
+        if (identical(_syncInFlight, run)) {
+          _syncInFlight = null;
+        }
+      }
+    }
+  }
+
+  Future<SyncResult> _syncAllImpl() async {
     if (!isConfigured) {
       return const SyncResult(
         success: false,
@@ -253,6 +314,15 @@ class SyncService {
           payload = jsonDecode(payloadRaw) as Map<String, dynamic>;
         } catch (_) {
           payload = {'raw': payloadRaw};
+        }
+
+        // Belt-and-suspenders: if an event was recorded before sign-in (or
+        // after sign-out without a cached UID), translate literal 'user_self'
+        // to the signed-in Supabase UID before pushing.
+        if (eventType == 'expense_created') {
+          payload = _mapPayloadIds(payload, from: _selfId, to: userId);
+        } else if (eventType == 'contact_merged' && payload['to'] == _selfId) {
+          payload = {...payload, 'to': userId};
         }
 
         // Insert, skipping events the server already has. A plain upsert
@@ -314,9 +384,9 @@ class SyncService {
       );
     } catch (e) {
       debugPrint('SyncService error: $e');
-      return SyncResult(
+      return const SyncResult(
         success: false,
-        message: 'Sync error: $e',
+        message: "Couldn't complete sync. Check your internet and try again.",
         syncedCount: 0,
       );
     }
@@ -324,9 +394,10 @@ class SyncService {
 
   /// Supabase table holding the shared append-only event journal.
   static const String remoteTable = 'cloud_sync_journal';
+  static const int _pullPageSize = 1000;
 
-  /// Fetches events for every cloud-synced group and stores the new ones.
-  /// Returns how many events were new to this device.
+  /// Fetches events for every cloud-synced group in paginated chunks and stores
+  /// the new ones. Returns how many events were new to this device.
   ///
   /// Fetches the full journal for those groups rather than using a
   /// "since" cursor: `created_at` is client-side, so an event pushed late by
@@ -339,13 +410,25 @@ class SyncService {
     if (groupRows.isEmpty) return 0;
     final groupIds = groupRows.map((r) => r['id'] as String).toList();
 
-    final remote = await client
-        .from(remoteTable)
-        .select('event_id, group_id, event_type, payload, created_at')
-        .inFilter('group_id', groupIds)
-        .order('created_at', ascending: true);
+    var totalInserted = 0;
+    var offset = 0;
+    while (true) {
+      final remote = await client
+          .from(remoteTable)
+          .select('event_id, group_id, event_type, payload, created_at')
+          .inFilter('group_id', groupIds)
+          .order('created_at', ascending: true)
+          .order('id', ascending: true)
+          .range(offset, offset + _pullPageSize - 1);
 
-    return ingestRemoteEvents(List<Map<String, dynamic>>.from(remote));
+      final batch = List<Map<String, dynamic>>.from(remote);
+      if (batch.isEmpty) break;
+      totalInserted += await ingestRemoteEvents(batch);
+      if (batch.length < _pullPageSize) break;
+      offset += _pullPageSize;
+    }
+
+    return totalInserted;
   }
 
   static const String _selfId = 'user_self';
@@ -533,28 +616,39 @@ class SyncService {
     required String eventType,
     required Map<String, dynamic> payload,
   }) async {
+    final cleanGroupId = groupId.trim();
+    if (cleanGroupId.isEmpty) {
+      throw ArgumentError.value(
+        groupId,
+        'groupId',
+        'A non-empty groupId is required for group sync events.',
+      );
+    }
+
     try {
       final db = await AppDatabase.instance.database;
-      final now = DateTime.now().toIso8601String();
-      final ownUid = await instance.storedUserId();
+      final now = DateTime.now().toUtc().toIso8601String();
+      final ownUid = await instance.storedUserId(includeLastKnown: true);
 
       final wire = eventType == 'expense_created'
           ? _mapPayloadIds(payload, from: _selfId, to: ownUid)
           : payload;
 
-      final eid = eventId ?? 'evt_${DateTime.now().microsecondsSinceEpoch}';
+      final eid = (eventId != null && eventId.trim().isNotEmpty)
+          ? eventId.trim()
+          : const Uuid().v4();
 
       await db.insert(
         DbTables.syncJournal,
         {
           'event_id': eid,
-          'group_id': groupId,
+          'group_id': cleanGroupId,
           'event_type': eventType,
           'payload': jsonEncode(wire),
           'created_at': now,
           'is_synced': 0,
         },
-        conflictAlgorithm: ConflictAlgorithm.replace,
+        conflictAlgorithm: ConflictAlgorithm.ignore,
       );
     } catch (e) {
       debugPrint('Error recording group sync event: $e');

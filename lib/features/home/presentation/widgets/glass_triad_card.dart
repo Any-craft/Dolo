@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
+import '../../../../core/utils/money.dart';
 
 class GlassTriadCard extends StatelessWidget {
   final int totalOwed;
@@ -18,8 +18,6 @@ class GlassTriadCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currencyFormatter = NumberFormat('#,###');
-
     return Container(
       margin: const EdgeInsets.symmetric(
         horizontal: AppDimensions.screenHorizontalPadding,
@@ -40,7 +38,7 @@ class GlassTriadCard extends StatelessWidget {
             child: _TriadColumn(
               indicatorColor: AppColors.mint,
               label: 'OWED',
-              value: currencyFormatter.format(totalOwed),
+              value: formatAmount(totalOwed),
             ),
           ),
 
@@ -56,7 +54,7 @@ class GlassTriadCard extends StatelessWidget {
             child: _TriadColumn(
               indicatorColor: AppColors.rose,
               label: 'OWE',
-              value: currencyFormatter.format(totalOwe),
+              value: formatAmount(totalOwe),
             ),
           ),
 

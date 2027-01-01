@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
+import '../../../../core/utils/money.dart';
 import '../providers/khata_detail_provider.dart';
 import '../widgets/khata_timeline_tile.dart';
 import '../widgets/quick_lend_borrow_sheet.dart';
@@ -46,9 +46,8 @@ class KhataDetailScreen extends ConsumerWidget {
     final net = state.netStanding;
     if (net <= 0) return;
 
-    final currencyFormatter = NumberFormat('#,###');
     final message =
-        'Salaam ${state.peerName}, friendly reminder: Rs ${currencyFormatter.format(net)} from our khata is pending. Pay whenever you can, thanks!';
+        'Salaam ${state.peerName}, friendly reminder: ${formatRs(net)} from our khata is pending. Pay whenever you can, thanks!';
     final encoded = Uri.encodeComponent(message);
     final url = Uri.parse('whatsapp://send?phone=${state.peerPhone ?? ''}&text=$encoded');
     final fallbackUrl = Uri.parse('https://wa.me/${state.peerPhone ?? ''}?text=$encoded');
@@ -69,7 +68,6 @@ class KhataDetailScreen extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final state = ref.watch(khataDetailProvider(peerId));
     final notifier = ref.read(khataDetailProvider(peerId).notifier);
-    final currencyFormatter = NumberFormat('#,###');
 
     final isPeerOwesYou = state.netStanding >= 0;
     final statusColor = isPeerOwesYou ? AppColors.mint : AppColors.rose;
@@ -107,7 +105,7 @@ class KhataDetailScreen extends ConsumerWidget {
                       width: 52,
                       height: 52,
                       decoration: BoxDecoration(
-                        color: isDark ? AppColors.mint.withOpacity(0.16) : AppColors.mintSquircleBg,
+                        color: isDark ? AppColors.mint.withValues(alpha: 0.16) : AppColors.mintSquircleBg,
                         borderRadius: BorderRadius.circular(18),
                       ),
                       alignment: Alignment.center,
@@ -136,7 +134,7 @@ class KhataDetailScreen extends ConsumerWidget {
                           Text(
                             'Private khata, on this phone only',
                             style: AppTypography.caption.copyWith(
-                              color: AppColors.textDarkMuted,
+                              color: AppColors.onCockpitMuted,
                               fontSize: 12,
                             ),
                           ),
@@ -180,7 +178,7 @@ class KhataDetailScreen extends ConsumerWidget {
                         Text(
                           statusText,
                           style: AppTypography.sectionLabel.copyWith(
-                            color: AppColors.textDarkMuted,
+                            color: AppColors.onCockpitMuted,
                             fontSize: 11,
                           ),
                         ),
@@ -188,7 +186,7 @@ class KhataDetailScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Rs ${currencyFormatter.format(state.netStanding.abs())}',
+                      formatRs(state.netStanding.abs()),
                       style: AppTypography.heroBalance.copyWith(
                         color: Colors.white,
                         fontSize: 34,
@@ -233,7 +231,7 @@ class KhataDetailScreen extends ConsumerWidget {
                             child: _ActionCta(
                               text: 'I borrowed',
                               backgroundColor: isDark
-                                  ? AppColors.rose.withOpacity(0.18)
+                                  ? AppColors.rose.withValues(alpha: 0.18)
                                   : AppColors.roseSquircleBg,
                               textColor: isDark ? AppColors.roseTextDark : AppColors.roseTextLight,
                               onTap: () => _showQuickLendBorrowSheet(context, ref, isLent: false),
@@ -252,7 +250,7 @@ class KhataDetailScreen extends ConsumerWidget {
                               ? AppColors.mint
                               : (isDark ? AppColors.darkPillInactive : AppColors.lightPillInactive);
                           final Color txtColor = isSelected
-                              ? Colors.white
+                              ? AppColors.textLightPrimary
                               : (isDark ? AppColors.textDarkMuted : AppColors.textLightMuted);
 
                           return Padding(
@@ -325,7 +323,7 @@ class KhataDetailScreen extends ConsumerWidget {
               child: _ActionCta(
                 text: 'Settle up',
                 backgroundColor: AppColors.mint,
-                textColor: Colors.white,
+                textColor: AppColors.textLightPrimary,
                 onTap: () {
                   notifier.settleAll();
                   ScaffoldMessenger.of(context).showSnackBar(

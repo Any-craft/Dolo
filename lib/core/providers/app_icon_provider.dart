@@ -31,7 +31,7 @@ class AppIconNotifier extends StateNotifier<AppIconOption> {
 
       if (results.isNotEmpty) {
         final iconId = results.first['value'] as String?;
-        if (iconId != null) {
+        if (iconId != null && mounted) {
           state = AppIconsConfig.getById(iconId);
         }
       }

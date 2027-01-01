@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dolo/core/constants/app_colors.dart';
 import 'package:dolo/core/constants/app_dimensions.dart';
 import 'package:dolo/core/constants/app_typography.dart';
+import 'package:dolo/core/utils/money.dart';
 import 'package:dolo/core/database/app_database.dart';
 import 'package:dolo/core/database/tables.dart';
 import 'package:dolo/features/home/presentation/providers/dashboard_provider.dart';
@@ -270,7 +271,7 @@ class _TrashCard extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Text(
-            'Rs $amount',
+            formatRs(amount),
             style: AppTypography.cardTitle.copyWith(
               color: primary,
               fontWeight: FontWeight.w700,

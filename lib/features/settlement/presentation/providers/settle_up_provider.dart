@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 import '../../../../core/algorithms/debt_offset_calculator.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/tables.dart';
 import '../../../groups/presentation/providers/group_detail_provider.dart';
 import '../../../home/presentation/providers/dashboard_provider.dart';
 import '../../../khata_1on1/presentation/providers/khata_detail_provider.dart';
+import '../../../people/presentation/providers/people_provider.dart';
 import '../../../settlement/presentation/screens/spends_screen.dart';
 import '../../domain/models/settlement_bill.dart';
 
@@ -21,6 +23,7 @@ class SettleUpState {
   final bool applyOffset;
   final bool isSubmitting;
   final bool isLoading;
+  final String? loadError;
 
   const SettleUpState({
     required this.peerId,
@@ -33,6 +36,7 @@ class SettleUpState {
     this.applyOffset = true,
     this.isSubmitting = false,
     this.isLoading = false,
+    this.loadError,
   });
 
   int get totalSelectedRs => bills
@@ -61,29 +65,35 @@ class SettleUpState {
     return res.netPayable;
   }
 
+  static const Object _unset = Object();
+
   SettleUpState copyWith({
     String? peerId,
     String? peerName,
-    String? raastId,
+    Object? raastId = _unset,
     List<SettlementBill>? bills,
     PaymentMethod? paymentMethod,
-    String? receiptImagePath,
+    Object? receiptImagePath = _unset,
     int? counterDebtRs,
     bool? applyOffset,
     bool? isSubmitting,
     bool? isLoading,
+    Object? loadError = _unset,
   }) =>
       SettleUpState(
         peerId: peerId ?? this.peerId,
         peerName: peerName ?? this.peerName,
-        raastId: raastId ?? this.raastId,
+        raastId: identical(raastId, _unset) ? this.raastId : raastId as String?,
         bills: bills ?? this.bills,
         paymentMethod: paymentMethod ?? this.paymentMethod,
-        receiptImagePath: receiptImagePath ?? this.receiptImagePath,
+        receiptImagePath: identical(receiptImagePath, _unset)
+            ? this.receiptImagePath
+            : receiptImagePath as String?,
         counterDebtRs: counterDebtRs ?? this.counterDebtRs,
         applyOffset: applyOffset ?? this.applyOffset,
         isSubmitting: isSubmitting ?? this.isSubmitting,
         isLoading: isLoading ?? this.isLoading,
+        loadError: identical(loadError, _unset) ? this.loadError : loadError as String?,
       );
 }
 
@@ -156,6 +166,7 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
             : ((cphone != null && cphone.isNotEmpty) ? cphone : null);
       }
 
+      if (!mounted) return;
       if (billRows.isNotEmpty) {
         final bills = billRows.map((r) {
           final title = (r['title'] as String?)?.trim();
@@ -176,6 +187,7 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
           bills: bills,
           counterDebtRs: counterDebt,
           isLoading: false,
+          loadError: null,
         );
       } else {
         // Never keep stale or placeholder bills when nothing is unpaid.
@@ -185,10 +197,15 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
           bills: const [],
           counterDebtRs: counterDebt,
           isLoading: false,
+          loadError: null,
         );
       }
     } catch (_) {
-      state = state.copyWith(isLoading: false);
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoading: false,
+        loadError: "Couldn't load outstanding bills. Try again.",
+      );
     }
   }
 
@@ -229,10 +246,12 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
       final method = state.paymentMethod == PaymentMethod.cash ? 'Cash' : 'Online Transfer';
       final selectedIds = selected.map((b) => b.id).toList();
 
+      final settlementId = 'stl_${const Uuid().v4()}';
+
       await db.transaction((txn) async {
         // 1. Insert settlement entry
         await txn.insert(DbTables.settlements, {
-          'id': 'stl_${now.microsecondsSinceEpoch}',
+          'id': settlementId,
           'payer_id': 'user_self',
           'payee_id': peerId,
           'total_paid': netPayable,
@@ -290,10 +309,19 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
               touchedExpenseIds.add(eid);
               remainingOffset -= sAmt;
             } else {
-              // Partial offset: reduce remaining share_amount on this split
+              // Partial offset: split into a paid offset portion + remaining
+              // unpaid portion so SUM(share_amount) == expenses.total_amount
+              // is strictly preserved.
+              await txn.insert(DbTables.expenseSplits, {
+                'id': '${sid}_off_$settlementId',
+                'expense_id': eid,
+                'contact_id': peerId,
+                'share_amount': remainingOffset,
+                'is_paid': 1,
+              });
               await txn.rawUpdate(
-                'UPDATE "${DbTables.expenseSplits}" SET share_amount = share_amount - ? WHERE id = ?',
-                [remainingOffset, sid],
+                'UPDATE "${DbTables.expenseSplits}" SET share_amount = ? WHERE id = ?',
+                [sAmt - remainingOffset, sid],
               );
               remainingOffset = 0;
             }
@@ -317,10 +345,12 @@ class SettleUpNotifier extends StateNotifier<SettleUpState> {
       _ref?.invalidate(khataDetailProvider(peerId));
       _ref?.invalidate(spendsCategoryProvider);
       _ref?.invalidate(groupDetailProvider);
-      state = state.copyWith(isSubmitting: false);
+      _ref?.invalidate(groupsListProvider);
+      _ref?.invalidate(peopleProvider);
+      if (mounted) state = state.copyWith(isSubmitting: false);
       return true;
     } catch (_) {
-      state = state.copyWith(isSubmitting: false);
+      if (mounted) state = state.copyWith(isSubmitting: false);
       return false;
     }
   }

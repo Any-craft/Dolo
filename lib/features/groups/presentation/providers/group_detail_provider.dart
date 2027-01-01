@@ -378,8 +378,11 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
         final payerId = r['payer_id'] as String;
         final isSettled = _asInt(r['is_settled']) == 1;
         final payerName = payerId == _selfId ? 'You' : (memberMap[payerId] ?? payerId);
-        final splitMode = (r['split_mode'] as String?) ?? 'equal';
-        final subtitle = 'Paid by $payerName, ${splitMode[0].toUpperCase()}${splitMode.substring(1)}';
+        final rawSplitMode = ((r['split_mode'] as String?) ?? '').trim();
+        final splitLabel = rawSplitMode.isEmpty
+            ? 'Equal'
+            : '${rawSplitMode[0].toUpperCase()}${rawSplitMode.substring(1)}';
+        final subtitle = 'Paid by $payerName, $splitLabel';
 
         int yourShare = 0;
         if (payerId == _selfId) {
@@ -443,6 +446,7 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
       final yourNet = net[_selfId] ?? 0;
       final simplified = DebtSimplifier.simplifyNetBalances(net);
 
+      if (!mounted) return;
       state = state.copyWith(
         groupName: groupName,
         membersLine: memberNamesLine.join(', '),
@@ -461,45 +465,33 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
   }
 
   Future<void> clearAllDues() async {
-    try {
-      final db = await AppDatabase.instance.database;
-      await db.transaction((txn) async {
-        // Mark your unpaid splits for this group as paid
-        await txn.rawUpdate('''
-          UPDATE "${DbTables.expenseSplits}"
-          SET is_paid = 1
-          WHERE contact_id = ?
-            AND expense_id IN (
-              SELECT id FROM "${DbTables.expenses}" WHERE group_id = ?
-            )
-        ''', [_selfId, groupId]);
+    final db = await AppDatabase.instance.database;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      // Mark your unpaid splits for this group as paid
+      await txn.rawUpdate('''
+        UPDATE "${DbTables.expenseSplits}"
+        SET is_paid = 1
+        WHERE contact_id = ?
+          AND expense_id IN (
+            SELECT id FROM "${DbTables.expenses}" WHERE group_id = ?
+          )
+      ''', [_selfId, groupId]);
 
-        // Settle expenses that have no unpaid splits left
-        await txn.rawUpdate('''
-          UPDATE "${DbTables.expenses}"
-          SET is_settled = 1
-          WHERE group_id = ?
-            AND NOT EXISTS (
-              SELECT 1 FROM "${DbTables.expenseSplits}" es
-              WHERE es.expense_id = "${DbTables.expenses}".id AND es.is_paid = 0
-            )
-        ''', [groupId]);
-      });
+      // Settle expenses that have no unpaid splits left and stamp settled_at
+      await txn.rawUpdate('''
+        UPDATE "${DbTables.expenses}"
+        SET is_settled = 1, settled_at = COALESCE(settled_at, ?)
+        WHERE group_id = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM "${DbTables.expenseSplits}" es
+            WHERE es.expense_id = "${DbTables.expenses}".id AND es.is_paid = 0
+          )
+      ''', [now, groupId]);
+    });
 
-      _ref?.invalidate(dashboardSummaryProvider);
-      await _loadFromDb();
-    } catch (_) {
-      state = state.copyWith(
-        yourNetBalance: 0,
-        expenses: state.expenses.map((e) => GroupExpenseItem(
-          id: e.id,
-          title: e.title,
-          categoryTag: e.categoryTag,
-          subtitle: e.subtitle,
-          yourShare: 0,
-          isSettled: true,
-        )).toList(),
-      );
-    }
+    _ref?.invalidate(dashboardSummaryProvider);
+    _ref?.invalidate(groupsListProvider);
+    await _loadFromDb();
   }
 }

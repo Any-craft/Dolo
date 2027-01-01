@@ -26,17 +26,17 @@ class TransactionFeedItem extends StatelessWidget {
     String trailingText;
 
     if (item.isSettled) {
-      squircleBg = isDark ? AppColors.indigo.withOpacity(0.18) : AppColors.indigoSquircleBg;
+      squircleBg = isDark ? AppColors.indigo.withValues(alpha: 0.18) : AppColors.indigoSquircleBg;
       squircleText = isDark ? AppColors.indigoTextDark : AppColors.indigoTextLight;
       trailingColor = squircleText;
       trailingText = 'Settled';
     } else if (item.amount != null && item.amount! > 0) {
-      squircleBg = isDark ? AppColors.mint.withOpacity(0.16) : AppColors.mintSquircleBg;
+      squircleBg = isDark ? AppColors.mint.withValues(alpha: 0.16) : AppColors.mintSquircleBg;
       squircleText = isDark ? AppColors.mintTextDark : AppColors.mintTextLight;
       trailingColor = squircleText;
       trailingText = formatRs(item.amount!, signed: true);
     } else if (item.amount != null && item.amount! < 0) {
-      squircleBg = isDark ? AppColors.rose.withOpacity(0.18) : AppColors.roseSquircleBg;
+      squircleBg = isDark ? AppColors.rose.withValues(alpha: 0.18) : AppColors.roseSquircleBg;
       squircleText = isDark ? AppColors.roseTextDark : AppColors.roseTextLight;
       trailingColor = squircleText;
       trailingText = formatRs(item.amount!, signed: true);

@@ -427,10 +427,10 @@ class _MemberNicknameRowState extends State<_MemberNicknameRow> {
     Color sqText = Colors.white;
 
     if (widget.entry.initials == 'SH') {
-      sqBg = widget.isDark ? AppColors.mint.withOpacity(0.16) : AppColors.mintSquircleBg;
+      sqBg = widget.isDark ? AppColors.mint.withValues(alpha: 0.16) : AppColors.mintSquircleBg;
       sqText = widget.isDark ? AppColors.mintTextDark : AppColors.mintTextLight;
     } else if (widget.entry.initials == 'HM') {
-      sqBg = widget.isDark ? AppColors.rose.withOpacity(0.18) : AppColors.roseSquircleBg;
+      sqBg = widget.isDark ? AppColors.rose.withValues(alpha: 0.18) : AppColors.roseSquircleBg;
       sqText = widget.isDark ? AppColors.roseTextDark : AppColors.roseTextLight;
     }
 
@@ -479,7 +479,7 @@ class _MemberNicknameRowState extends State<_MemberNicknameRow> {
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
                           color: widget.isDark
-                              ? AppColors.indigo.withOpacity(0.18)
+                              ? AppColors.indigo.withValues(alpha: 0.18)
                               : AppColors.indigoSquircleBg,
                           borderRadius: BorderRadius.circular(4),
                         ),

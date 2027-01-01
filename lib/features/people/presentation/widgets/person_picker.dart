@@ -295,6 +295,7 @@ class _AddPersonFormState extends State<_AddPersonForm> {
     setState(() => _saving = true);
     try {
       final p = await PeopleRepository.add(name: _name.text, phone: _phone.text);
+      if (!mounted) return;
       widget.onAdded(p);
     } catch (_) {
       if (mounted) {
@@ -311,71 +312,73 @@ class _AddPersonFormState extends State<_AddPersonForm> {
     final isDark = context.isDark;
     return Form(
       key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              IconButton(
-                tooltip: 'Back',
-                onPressed: widget.onCancel,
-                icon: const Icon(Icons.arrow_back_rounded),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Back',
+                  onPressed: _saving ? null : widget.onCancel,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+                Text('Add someone new',
+                    style: AppTypography.screenTitle.copyWith(
+                        color: AppColors.ink(isDark), fontSize: 20)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              key: const ValueKey('add_person_name'),
+              controller: _name,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Name',
+                hintText: 'Sheeda',
+                prefixIcon: Icon(Icons.person_outline_rounded),
               ),
-              Text('Add someone new',
-                  style: AppTypography.screenTitle.copyWith(
-                      color: AppColors.ink(isDark), fontSize: 20)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextFormField(
-            key: const ValueKey('add_person_name'),
-            controller: _name,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Name',
-              hintText: 'Sheeda',
-              prefixIcon: Icon(Icons.person_outline_rounded),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter their name' : null,
             ),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'Enter their name' : null,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            key: const ValueKey('add_person_phone'),
-            controller: _phone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'WhatsApp number (optional)',
-              hintText: '0300 1234567',
-              prefixIcon: Icon(Icons.phone_outlined),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('add_person_phone'),
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'WhatsApp number (optional)',
+                hintText: '0300 1234567',
+                prefixIcon: Icon(Icons.phone_outlined),
+              ),
+              validator: (v) {
+                final d = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                if (d.isEmpty) return null;
+                return d.length >= 10 && d.length <= 13
+                    ? null
+                    : 'Use a number like 0300 1234567';
+              },
+              onFieldSubmitted: (_) => _save(),
             ),
-            validator: (v) {
-              final d = (v ?? '').replaceAll(RegExp(r'\D'), '');
-              if (d.isEmpty) return null;
-              return d.length >= 10 && d.length <= 13
-                  ? null
-                  : 'Use a number like 0300 1234567';
-            },
-            onFieldSubmitted: (_) => _save(),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            "They don't need Dolo. The number is only used to send WhatsApp reminders.",
-            style: AppTypography.caption
-                .copyWith(color: AppColors.muted(isDark), fontSize: 12.5),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: FilledButton(
-              onPressed: _saving ? null : _save,
-              child: Text(_saving ? 'Saving...' : 'Add person'),
+            const SizedBox(height: 8),
+            Text(
+              "They don't need Dolo. The number is only used to send WhatsApp reminders.",
+              style: AppTypography.caption
+                  .copyWith(color: AppColors.muted(isDark), fontSize: 12.5),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(_saving ? 'Saving...' : 'Add person'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

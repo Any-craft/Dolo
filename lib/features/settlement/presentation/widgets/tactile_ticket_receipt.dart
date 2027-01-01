@@ -8,7 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
-import 'package:intl/intl.dart';
+import '../../../../core/utils/money.dart';
 
 /// Dolo Settlement Ticket — dashed-border tactile receipt widget.
 /// All currency amounts are whole-rupee [int] (no floating point).
@@ -91,7 +91,7 @@ class _TactileTicketReceiptState extends State<TactileTicketReceipt> {
             label: const Text('Share Receipt PNG'),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.mint,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.textLightPrimary,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppDimensions.ctaRadius),
               ),
@@ -128,7 +128,6 @@ class _TicketCard extends StatelessWidget {
     final primary =
         isDark ? AppColors.textDarkPrimary : AppColors.textLightPrimary;
     final muted = isDark ? AppColors.textDarkMuted : AppColors.textLightMuted;
-    final rupees = NumberFormat('#,###');
 
     return CustomPaint(
       painter: _DashedBorderPainter(
@@ -163,7 +162,7 @@ class _TicketCard extends StatelessWidget {
             const SizedBox(height: 10),
             // Amount — whole rupees, integer display
             Text(
-              'Rs ${rupees.format(amountRs)}',
+              formatRs(amountRs),
               style: AppTypography.heroBalance.copyWith(
                 fontSize: 32,
                 color: primary,
@@ -195,8 +194,7 @@ class _TicketCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 2.0),
                   child: _Row(
                     label: s['name'] ?? '',
-                    value:
-                        'Rs ${rupees.format(int.tryParse(s['share'] ?? '') ?? 0)}',
+                    value: formatRs(int.tryParse(s['share'] ?? '') ?? 0),
                     primary: primary,
                     muted: muted,
                   ),

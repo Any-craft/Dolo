@@ -273,8 +273,8 @@ class _GroupCard extends StatelessWidget {
                   height: AppDimensions.squircleSmallSize,
                   decoration: BoxDecoration(
                     color: youOwe
-                        ? (isDark ? AppColors.rose.withOpacity(0.18) : AppColors.roseSquircleBg)
-                        : (isDark ? AppColors.mint.withOpacity(0.16) : AppColors.mintSquircleBg),
+                        ? (isDark ? AppColors.rose.withValues(alpha: 0.18) : AppColors.roseSquircleBg)
+                        : (isDark ? AppColors.mint.withValues(alpha: 0.16) : AppColors.mintSquircleBg),
                     borderRadius: BorderRadius.circular(AppDimensions.squircleSmallRadius),
                   ),
                   alignment: Alignment.center,
@@ -323,7 +323,7 @@ class _GroupCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: isDark ? AppColors.indigo.withOpacity(0.18) : AppColors.indigoSquircleBg,
+                color: isDark ? AppColors.indigo.withValues(alpha: 0.18) : AppColors.indigoSquircleBg,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(

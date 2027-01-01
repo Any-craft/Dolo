@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import '../utils/money.dart';
 
 /// Cross-Khata Counter-Debt Reconciliation Engine.
 /// Reconciles debts between shared group dues and private 1-on-1 personal loans.
@@ -35,7 +36,8 @@ class DebtOffsetCalculator {
     final int netPayable = grossDue - offsetCredit;
     final int remainingPeerDebt = peerOwesYou - offsetCredit;
 
-    final String explanation = 'Offset applied: $peerName owes you Rs $offsetCredit, so you pay Rs $netPayable.';
+    final String explanation =
+        'Offset applied: $peerName owes you ${formatRs(offsetCredit)}, so you pay ${formatRs(netPayable)}.';
 
     return (
       grossDue: grossDue,

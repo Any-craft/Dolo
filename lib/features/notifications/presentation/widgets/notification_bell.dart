@@ -27,6 +27,7 @@ class NotificationBell extends ConsumerWidget {
       button: true,
       label: label,
       excludeSemantics: true,
+      onTap: () => openInbox(context, ref),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => openInbox(context, ref),

@@ -122,7 +122,7 @@ class HomeScreen extends ConsumerWidget {
                   children: [
                     Positioned.fill(
                       child: Padding(
-                        padding: EdgeInsets.only(
+                        padding: const EdgeInsets.only(
                           top: HomeSummaryCard.height - _cardOverlap + 14,
                           left: AppDimensions.screenHorizontalPadding,
                           right: AppDimensions.screenHorizontalPadding,
@@ -453,5 +453,6 @@ Future<void> _openLendBorrow(BuildContext context, WidgetRef ref) async {
       builder: (_) => KhataDetailScreen(peerId: person.id, peerName: person.name),
     ),
   );
+  if (!context.mounted) return;
   ref.invalidate(dashboardSummaryProvider);
 }

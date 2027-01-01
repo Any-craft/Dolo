@@ -25,8 +25,8 @@ class KhataTimelineTile extends StatelessWidget {
 
     final bool isLent = entry.isLent;
     final Color squircleBg = isLent
-        ? (isDark ? AppColors.mint.withOpacity(0.16) : AppColors.mintSquircleBg)
-        : (isDark ? AppColors.rose.withOpacity(0.18) : AppColors.roseSquircleBg);
+        ? (isDark ? AppColors.mint.withValues(alpha: 0.16) : AppColors.mintSquircleBg)
+        : (isDark ? AppColors.rose.withValues(alpha: 0.18) : AppColors.roseSquircleBg);
 
     final Color squircleText = isLent
         ? (isDark ? AppColors.mintTextDark : AppColors.mintTextLight)

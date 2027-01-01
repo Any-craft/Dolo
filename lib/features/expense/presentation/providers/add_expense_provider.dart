@@ -196,8 +196,10 @@ class AddExpenseState {
 
   SplitResult get split => computeSplit(this);
 
+  static const Object _unset = Object();
+
   AddExpenseState copyWith({
-    ExpenseTarget? target,
+    Object? target = _unset,
     String? payerId,
     int? totalAmount,
     String? title,
@@ -207,11 +209,11 @@ class AddExpenseState {
     Map<String, int>? exact,
     Map<String, double>? percent,
     List<TallyItem>? items,
-    String? receiptPath,
+    Object? receiptPath = _unset,
     bool? isSaving,
   }) {
     return AddExpenseState(
-      target: target ?? this.target,
+      target: identical(target, _unset) ? this.target : target as ExpenseTarget?,
       payerId: payerId ?? this.payerId,
       totalAmount: totalAmount ?? this.totalAmount,
       title: title ?? this.title,
@@ -221,7 +223,9 @@ class AddExpenseState {
       exact: exact ?? this.exact,
       percent: percent ?? this.percent,
       items: items ?? this.items,
-      receiptPath: receiptPath ?? this.receiptPath,
+      receiptPath: identical(receiptPath, _unset)
+          ? this.receiptPath
+          : receiptPath as String?,
       isSaving: isSaving ?? this.isSaving,
     );
   }
@@ -309,6 +313,7 @@ class AddExpenseNotifier extends StateNotifier<AddExpenseState> {
   final Ref? _ref;
 
   void setTarget(ExpenseTarget target) {
+    if (state.isSaving) return;
     // New people: reset per-person inputs and make you the payer.
     state = AddExpenseState(
       target: target,
@@ -317,6 +322,7 @@ class AddExpenseNotifier extends StateNotifier<AddExpenseState> {
       category: state.category,
       splitMode: target.isPersonal ? SplitMode.equal : state.splitMode,
       receiptPath: state.receiptPath,
+      isSaving: state.isSaving,
     );
   }
 
@@ -386,7 +392,7 @@ class AddExpenseNotifier extends StateNotifier<AddExpenseState> {
     final s = state;
     final split = s.split;
     if (!split.isValid) return split.problem;
-    if (s.isSaving) return null;
+    if (s.isSaving) return 'Already saving this expense...';
     state = s.copyWith(isSaving: true);
 
     try {

@@ -157,9 +157,25 @@ class ExpenseTargetPicker extends ConsumerWidget {
                               title: g.name,
                               subtitle: '${g.members} members',
                               onTap: () async {
-                                final t = await ExpenseTarget.loadGroup(g.id);
-                                if (t != null && context.mounted) {
-                                  Navigator.pop(context, t);
+                                try {
+                                  final t = await ExpenseTarget.loadGroup(g.id);
+                                  if (!context.mounted) return;
+                                  if (t != null) {
+                                    Navigator.pop(context, t);
+                                  } else {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Could not open this group. Please try again.'),
+                                      ),
+                                    );
+                                  }
+                                } catch (_) {
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Could not load group details. Please try again.'),
+                                    ),
+                                  );
                                 }
                               },
                             );

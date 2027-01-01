@@ -70,6 +70,6 @@ void main() {
 
     expect(find.text('Uber to Campus'), findsOneWidget);
     expect(find.text('Transport • 30 days left'), findsOneWidget);
-    expect(find.text('Rs 1200'), findsOneWidget);
+    expect(find.text('Rs 1,200'), findsOneWidget);
   });
 }

@@ -39,7 +39,10 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
     super.initState();
     final t = widget.target;
     if (t != null) {
-      Future.microtask(() => ref.read(addExpenseProvider.notifier).setTarget(t));
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(addExpenseProvider.notifier).setTarget(t);
+      });
     }
   }
 
@@ -82,41 +85,49 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
     final id = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Who paid?',
-                style: AppTypography.screenTitle
-                    .copyWith(color: AppColors.ink(ctx.isDark), fontSize: 20)),
-            const SizedBox(height: 8),
-            for (final p in s.participants)
-              ListTile(
-                leading: _Avatar(initials: p.isYou ? 'ME' : p.initials),
-                title: Text(p.name),
-                trailing: p.id == s.payerId
-                    ? Icon(Icons.check_rounded, color: AppColors.selectedInk(ctx.isDark))
-                    : null,
-                onTap: () => Navigator.pop(ctx, p.id),
-              ),
-            const SizedBox(height: 8),
-          ],
+        child: ConstrainedBox(
+          constraints:
+              BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.7),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Who paid?',
+                    style: AppTypography.screenTitle
+                        .copyWith(color: AppColors.ink(ctx.isDark), fontSize: 20)),
+                const SizedBox(height: 8),
+                for (final p in s.participants)
+                  ListTile(
+                    leading: _Avatar(initials: p.isYou ? 'ME' : p.initials),
+                    title: Text(p.name),
+                    trailing: p.id == s.payerId
+                        ? Icon(Icons.check_rounded, color: AppColors.selectedInk(ctx.isDark))
+                        : null,
+                    onTap: () => Navigator.pop(ctx, p.id),
+                  ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
         ),
       ),
     );
-    if (id != null) ref.read(addExpenseProvider.notifier).setPayer(id);
+    if (id != null && mounted) {
+      ref.read(addExpenseProvider.notifier).setPayer(id);
+    }
   }
 
   Future<void> _pickReceipt(ImageSource source) async {
     HapticFeedback.lightImpact();
     final path = await ImageCompressorHelper.pickAndCompressImage(source: source);
+    if (!mounted) return;
     if (path != null) {
       ref.read(addExpenseProvider.notifier).setReceiptPath(path);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Receipt attached, compressed under 150 KB')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Receipt attached, compressed under 150 KB')),
+      );
     }
   }
 
@@ -427,6 +438,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                                 backgroundColor: split.isValid
                                     ? AppColors.mint
                                     : AppColors.mint.withValues(alpha: 0.45),
+                                foregroundColor: AppColors.textLightPrimary,
                               ),
                               onPressed: s.isSaving ? null : _save,
                               child: s.isSaving
@@ -434,11 +446,12 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                                       width: 22,
                                       height: 22,
                                       child: CircularProgressIndicator(
-                                          strokeWidth: 2.5, color: Colors.white),
+                                          strokeWidth: 2.5,
+                                          color: AppColors.textLightPrimary),
                                     )
                                   : Text('Save expense',
                                       style: AppTypography.cardTitle.copyWith(
-                                        color: Colors.white,
+                                        color: AppColors.textLightPrimary,
                                         fontWeight: FontWeight.w800,
                                         fontSize: 15,
                                       )),
@@ -541,7 +554,11 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                 if (!next.remove(id)) next.add(id);
                 notifier.updateItem(item.key, memberIds: next);
               },
-              onRemove: () => notifier.removeItem(item.key),
+              onRemove: () {
+                _itemTitle.remove(item.key)?.dispose();
+                _itemPrice.remove(item.key)?.dispose();
+                notifier.removeItem(item.key);
+              },
             ),
           Align(
             alignment: Alignment.centerLeft,
@@ -647,7 +664,7 @@ class _Pill extends StatelessWidget {
         ),
         child: Text(label,
             style: AppTypography.caption.copyWith(
-              color: selected ? Colors.white : AppColors.muted(isDark),
+              color: selected ? AppColors.textLightPrimary : AppColors.muted(isDark),
               fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
               fontSize: 13,
             )),

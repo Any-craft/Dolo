@@ -128,11 +128,19 @@ class GroupCloud {
     }
   }
 
+  /// Normalizes and validates a group invite code (supports legacy 8-hex,
+  /// hardened 12-hex, and 6+ alphanumeric codes). Returns null if invalid.
+  static String? normalizeInviteCode(String raw) {
+    final clean = raw.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (clean.length < 6 || clean.length > 32) return null;
+    return clean;
+  }
+
   /// Joins a friend's group with their invite code, then downloads the
   /// group, its members and its expenses.
   static Future<JoinResult> join(String code) async {
-    final clean = code.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
-    if (clean.length < 6) return const JoinResult.failed('Enter the full invite code');
+    final clean = normalizeInviteCode(code);
+    if (clean == null) return const JoinResult.failed('Enter the full invite code');
     final client = _client;
     if (client == null || !SyncService.instance.isConfigured) {
       return const JoinResult.failed('Group sync is not set up in this build.');
@@ -146,7 +154,12 @@ class GroupCloud {
       final gid = await client.rpc('join_group', params: {
         'code': clean,
         'nick': await _myNick(db),
-      }) as String;
+      }) as String?;
+
+      if (gid == null || gid.trim().isEmpty) {
+        return const JoinResult.failed(
+            "That code doesn't match any group. Check it and try again.");
+      }
 
       final g = await client
           .from('cloud_groups')
@@ -168,9 +181,16 @@ class GroupCloud {
           where: 'id = ?', whereArgs: [gid]);
 
       await pullMembers(groupIds: [gid]);
-      await SyncService.instance.syncAll();
+      final syncRes = await SyncService.instance.syncAll();
+      if (!syncRes.success) {
+        return const JoinResult.failed(
+            "Joined the group, but couldn't download its expenses yet. Sync again to load them.");
+      }
       return JoinResult.ok(gid);
     } on PostgrestException catch (e) {
+      if (e.message.contains('Too many join attempts')) {
+        return const JoinResult.failed('Too many join attempts. Try again later.');
+      }
       if (e.message.contains('Invite not found')) {
         return const JoinResult.failed("That code doesn't match any group. Check it and try again.");
       }
@@ -242,11 +262,24 @@ class GroupCloud {
             conflictAlgorithm: ConflictAlgorithm.ignore,
           );
           if (inserted == 0) {
-            // Replace placeholder names left by earlier syncs.
+            final isShadow = userId == null ? 1 : 0;
+            // Replace placeholder names left by earlier syncs and keep
+            // shadow status accurate.
             await txn.update(
               DbTables.contacts,
-              {'name': name, 'avatar_initials': _initials(name)},
+              {
+                'name': name,
+                'avatar_initials': _initials(name),
+                'is_shadow': isShadow,
+              },
               where: "id = ? AND name IN ('Group member', 'Friend', 'Member')",
+              whereArgs: [contactId],
+            );
+            // Refresh is_shadow even if the contact already had a real name.
+            await txn.update(
+              DbTables.contacts,
+              {'is_shadow': isShadow},
+              where: 'id = ?',
               whereArgs: [contactId],
             );
           }

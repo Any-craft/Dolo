@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:dolo/core/utils/money.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
@@ -24,9 +23,8 @@ class GroupDetailScreen extends ConsumerWidget {
   });
 
   Future<void> _sendGroupWhatsAppReminder(GroupDetailState state) async {
-    final currencyFormatter = NumberFormat('#,###');
     final message =
-        'Salaam all! Dolo group update for *${state.groupName}*: Total pending settlement is Rs ${currencyFormatter.format(state.yourNetBalance.abs())}. Let\'s clear the dues whenever you can, thanks!';
+        'Salaam all! Dolo group update for *${state.groupName}*: Total pending settlement is ${formatRs(state.yourNetBalance.abs())}. Let\'s clear the dues whenever you can, thanks!';
     final encoded = Uri.encodeComponent(message);
     final url = Uri.parse('whatsapp://send?text=$encoded');
     final fallbackUrl = Uri.parse('https://wa.me/?text=$encoded');
@@ -47,7 +45,6 @@ class GroupDetailScreen extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final state = ref.watch(groupDetailProvider(groupId));
     final notifier = ref.read(groupDetailProvider(groupId).notifier);
-    final currencyFormatter = NumberFormat('#,###');
 
     final bool youOwe = state.yourNetBalance < 0;
     final statusColor = youOwe ? AppColors.rose : AppColors.mint;
@@ -59,7 +56,7 @@ class GroupDetailScreen extends ConsumerWidget {
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey('group_add_expense'),
         backgroundColor: AppColors.mint,
-        foregroundColor: Colors.white,
+        foregroundColor: AppColors.textLightPrimary,
         onPressed: () async {
           final target = await ExpenseTarget.loadGroup(groupId);
           if (target == null || !context.mounted) return;
@@ -67,6 +64,7 @@ class GroupDetailScreen extends ConsumerWidget {
             context,
             MaterialPageRoute(builder: (_) => AddExpenseScreen(target: target)),
           );
+          if (!context.mounted) return;
           notifier.reload();
         },
         icon: const Icon(Icons.add_rounded),
@@ -101,6 +99,8 @@ class GroupDetailScreen extends ConsumerWidget {
                         children: [
                           Text(
                             state.groupName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: AppTypography.screenTitle.copyWith(
                               color: Colors.white,
                               fontSize: 22,
@@ -109,6 +109,8 @@ class GroupDetailScreen extends ConsumerWidget {
                           const SizedBox(height: 2),
                           Text(
                             state.membersLine,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: AppTypography.caption.copyWith(
                               color: AppColors.onCockpitMuted,
                               fontSize: 13,
@@ -168,7 +170,7 @@ class GroupDetailScreen extends ConsumerWidget {
                         Text(
                           statusText,
                           style: AppTypography.sectionLabel.copyWith(
-                            color: AppColors.textDarkMuted,
+                            color: AppColors.onCockpitMuted,
                             fontSize: 12,
                           ),
                         ),
@@ -176,7 +178,7 @@ class GroupDetailScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Rs ${currencyFormatter.format(state.yourNetBalance.abs())}',
+                      formatRs(state.yourNetBalance.abs()),
                       style: AppTypography.heroBalance.copyWith(
                         color: Colors.white,
                         fontSize: 32,
@@ -211,7 +213,7 @@ class GroupDetailScreen extends ConsumerWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                         decoration: BoxDecoration(
                           color: isDark
-                              ? AppColors.indigo.withOpacity(0.18)
+                              ? AppColors.indigo.withValues(alpha: 0.18)
                               : AppColors.indigoSquircleBg,
                           borderRadius: BorderRadius.circular(16),
                         ),
@@ -235,7 +237,7 @@ class GroupDetailScreen extends ConsumerWidget {
                               ? AppColors.mint
                               : (isDark ? AppColors.darkPillInactive : AppColors.lightPillInactive);
                           final Color txtColor = isSelected
-                              ? Colors.white
+                              ? AppColors.textLightPrimary
                               : (isDark ? AppColors.textDarkMuted : AppColors.textLightMuted);
 
                           return Padding(
@@ -268,9 +270,9 @@ class GroupDetailScreen extends ConsumerWidget {
                       // Content Views according to active tab
                       Expanded(
                         child: state.activeTab == 'Expenses'
-                            ? _buildExpensesList(context, state, isDark, currencyFormatter)
+                            ? _buildExpensesList(context, state, isDark)
                             : state.activeTab == 'Balances'
-                                ? _buildBalancesList(context, state, isDark, currencyFormatter)
+                                ? _buildBalancesList(context, state, isDark)
                                 : _buildMembersList(context, state, isDark),
                       ),
                     ],
@@ -290,12 +292,44 @@ class GroupDetailScreen extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             InkWell(
-              onTap: () {
-                notifier.clearAllDues();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('All group dues cleared!')),
-                );
-              },
+              onTap: state.yourNetBalance == 0
+                  ? null
+                  : () async {
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Clear all group dues?'),
+                          content: Text(
+                            'Mark all pending dues (${formatRs(state.yourNetBalance.abs())}) in ${state.groupName} as settled?',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Clear dues'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed != true || !context.mounted) return;
+                      try {
+                        await notifier.clearAllDues();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('All group dues cleared!')),
+                        );
+                      } catch (_) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Could not clear group dues. Please try again.'),
+                          ),
+                        );
+                      }
+                    },
               borderRadius: BorderRadius.circular(AppDimensions.ctaRadius),
               child: Container(
                 height: AppDimensions.ctaHeight,
@@ -307,10 +341,10 @@ class GroupDetailScreen extends ConsumerWidget {
                 ),
                 child: Text(
                   state.yourNetBalance != 0
-                      ? 'Clear all dues, Rs ${currencyFormatter.format(state.yourNetBalance.abs())}'
+                      ? 'Clear all dues, ${formatRs(state.yourNetBalance.abs())}'
                       : 'All dues cleared!',
                   style: AppTypography.cardTitle.copyWith(
-                    color: Colors.white,
+                    color: AppColors.textLightPrimary,
                     fontWeight: FontWeight.w800,
                     fontSize: 15,
                   ),
@@ -349,7 +383,6 @@ class GroupDetailScreen extends ConsumerWidget {
     BuildContext context,
     GroupDetailState state,
     bool isDark,
-    NumberFormat formatter,
   ) {
     final dividerColor = isDark ? AppColors.darkPillInactive : AppColors.lightPillInactive;
 
@@ -361,8 +394,10 @@ class GroupDetailScreen extends ConsumerWidget {
         final expense = state.expenses[index];
         final isOwed = expense.yourShare > 0;
         final shareColor = expense.isSettled
-            ? AppColors.indigoTextLight
-            : (isOwed ? AppColors.mintTextLight : (isDark ? AppColors.roseTextDark : AppColors.roseTextLight));
+            ? (isDark ? AppColors.indigoTextDark : AppColors.indigoTextLight)
+            : (isOwed
+                ? (isDark ? AppColors.mintTextDark : AppColors.mintTextLight)
+                : (isDark ? AppColors.roseTextDark : AppColors.roseTextLight));
         final shareText = expense.isSettled
             ? 'Settled'
             : (isOwed
@@ -380,7 +415,7 @@ class GroupDetailScreen extends ConsumerWidget {
                 width: AppDimensions.squircleSmallSize,
                 height: AppDimensions.squircleSmallSize,
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.rose.withOpacity(0.18) : AppColors.roseSquircleBg,
+                  color: isDark ? AppColors.rose.withValues(alpha: 0.18) : AppColors.roseSquircleBg,
                   borderRadius: BorderRadius.circular(AppDimensions.squircleSmallRadius),
                 ),
                 alignment: Alignment.center,
@@ -436,7 +471,6 @@ class GroupDetailScreen extends ConsumerWidget {
     BuildContext context,
     GroupDetailState state,
     bool isDark,
-    NumberFormat formatter,
   ) {
     final dividerColor = isDark ? AppColors.darkPillInactive : AppColors.lightPillInactive;
 
@@ -458,18 +492,22 @@ class GroupDetailScreen extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              Text(
-                m.nickname,
-                style: AppTypography.cardTitle.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: isDark ? AppColors.textDarkPrimary : AppColors.textLightPrimary,
+              Expanded(
+                child: Text(
+                  m.nickname,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.cardTitle.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? AppColors.textDarkPrimary : AppColors.textLightPrimary,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Text(
                 isOwed
-                    ? 'gets back Rs ${formatter.format(m.netBalance)}'
-                    : 'owes Rs ${formatter.format(m.netBalance.abs())}',
+                    ? 'gets back ${formatRs(m.netBalance)}'
+                    : 'owes ${formatRs(m.netBalance.abs())}',
                 style: AppTypography.caption.copyWith(
                   color: color,
                   fontWeight: FontWeight.w800,
@@ -519,32 +557,38 @@ class GroupDetailScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    m.name,
-                    style: AppTypography.cardTitle.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                      color: isDark ? AppColors.textDarkPrimary : AppColors.textLightPrimary,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      m.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.cardTitle.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        color: isDark ? AppColors.textDarkPrimary : AppColors.textLightPrimary,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Nickname: ${m.nickname}',
-                    style: AppTypography.caption.copyWith(
-                      color: isDark ? AppColors.textDarkMuted : AppColors.textLightMuted,
-                      fontSize: 12,
+                    Text(
+                      'Nickname: ${m.nickname}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.caption.copyWith(
+                        color: isDark ? AppColors.textDarkMuted : AppColors.textLightMuted,
+                        fontSize: 12,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              const Spacer(),
               if (m.isShadow) ...[
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.indigo.withOpacity(0.18) : AppColors.indigoSquircleBg,
+                    color: isDark ? AppColors.indigo.withValues(alpha: 0.18) : AppColors.indigoSquircleBg,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -584,34 +628,41 @@ Future<void> _linkOfflineMember(
   final picked = await showModalBottomSheet<GroupMemberDisplay>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-            child: Text('Who is ${offline.name} on Dolo?',
-                style: AppTypography.screenTitle
-                    .copyWith(color: AppColors.ink(ctx.isDark), fontSize: 20)),
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.7),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                child: Text('Who is ${offline.name} on Dolo?',
+                    style: AppTypography.screenTitle
+                        .copyWith(color: AppColors.ink(ctx.isDark), fontSize: 20)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'Pick the member who joined. Their expenses and balances will be combined.',
+                  style: AppTypography.caption
+                      .copyWith(color: AppColors.muted(ctx.isDark), fontSize: 13.5),
+                ),
+              ),
+              for (final c in candidates)
+                ListTile(
+                  leading: CircleAvatar(child: Text(c.initials)),
+                  title: Text(c.name),
+                  subtitle: const Text('On Dolo'),
+                  onTap: () => Navigator.pop(ctx, c),
+                ),
+              const SizedBox(height: 8),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(
-              'Pick the member who joined. Their expenses and balances will be combined.',
-              style: AppTypography.caption
-                  .copyWith(color: AppColors.muted(ctx.isDark), fontSize: 13.5),
-            ),
-          ),
-          for (final c in candidates)
-            ListTile(
-              leading: CircleAvatar(child: Text(c.initials)),
-              title: Text(c.name),
-              subtitle: const Text('On Dolo'),
-              onTap: () => Navigator.pop(ctx, c),
-            ),
-          const SizedBox(height: 8),
-        ],
+        ),
       ),
     ),
   );

@@ -1,4 +1,4 @@
-import 'package:intl/intl.dart';
+import '../utils/money.dart';
 
 /// WhatsApp reminder tone presets (PRD Module 14, Handoff Task 6).
 ///
@@ -46,7 +46,7 @@ enum ReminderTone {
   /// Fills the template with a whole-rupee [amountRs] formatted as `1,200`,
   /// optionally appending the user's Raast ID so the friend can pay directly.
   String message(int amountRs, {String? raastId}) {
-    final amount = NumberFormat('#,###').format(amountRs);
+    final amount = formatAmount(amountRs);
     final text = template.replaceAll('{amount}', amount);
     if (raastId == null || raastId.trim().isEmpty) return text;
     return '$text\nRaast ID: ${raastId.trim()}';

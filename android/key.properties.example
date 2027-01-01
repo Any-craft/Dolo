@@ -1,0 +1,7 @@
+# Copy this file to android/key.properties (which is gitignored) and fill in
+# your local release keystore credentials. NEVER commit android/key.properties
+# or any .jks / .keystore file to version control.
+storePassword=CHANGE_ME_STORE_PASSWORD
+keyPassword=CHANGE_ME_KEY_PASSWORD
+keyAlias=dolo
+storeFile=app/dolo-release.jks

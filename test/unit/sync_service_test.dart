@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:dolo/core/database/app_database.dart';
 import 'package:dolo/core/database/tables.dart';
+import 'package:dolo/core/sync/group_cloud.dart';
 import 'package:dolo/core/sync/sync_service.dart';
 
 import '../helpers/test_database.dart';
@@ -77,5 +79,52 @@ void main() {
     // Pulled rows must never be pushed back to the cloud.
     expect(rows.every((r) => r['is_synced'] == 1), isTrue);
     expect(rows.first['payload'], contains('Mess bill'));
+  });
+
+  test('recordGroupEvent rejects blank groupId and uses UTC + UUIDv4 + last known UID',
+      () async {
+    expect(
+      () => SyncService.recordGroupEvent(
+        groupId: '   ',
+        eventType: 'expense_created',
+        payload: {'total_amount': 100},
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
+
+    final db = await AppDatabase.instance.database;
+    // Simulate signed-out state with last_supabase_user_id retained.
+    await db.delete(DbTables.appSettings,
+        where: 'key = ?', whereArgs: [SyncService.supabaseUserIdKey]);
+    await db.insert(
+      DbTables.appSettings,
+      {'key': SyncService.lastSupabaseUserIdKey, 'value': 'uid-saved-123'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+
+    await SyncService.recordGroupEvent(
+      groupId: 'group_hostel',
+      eventType: 'expense_created',
+      payload: {
+        'expense_id': 'e_off',
+        'payer_id': 'user_self',
+        'total_amount': 500,
+        'splits': [
+          {'contact_id': 'user_self', 'share_amount': 500, 'is_paid': 1},
+        ],
+      },
+    );
+
+    final row = (await db.query(DbTables.syncJournal)).single;
+    expect((row['created_at'] as String).endsWith('Z'), isTrue);
+    expect(row['event_id'], isNot(startsWith('evt_')));
+    expect(row['payload'] as String, contains('uid-saved-123'));
+    expect(row['payload'] as String, isNot(contains('user_self')));
+  });
+
+  test('GroupCloud.normalizeInviteCode accepts 8-hex and 12-hex codes cleanly', () {
+    expect(GroupCloud.normalizeInviteCode('4f9a-2c1e'), '4F9A2C1E');
+    expect(GroupCloud.normalizeInviteCode('a1b2c3d4e5f6'), 'A1B2C3D4E5F6');
+    expect(GroupCloud.normalizeInviteCode('ab12'), isNull);
   });
 }

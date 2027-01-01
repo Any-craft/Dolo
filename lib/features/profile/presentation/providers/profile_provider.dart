@@ -87,6 +87,7 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
       };
       final qrPath = settings[_raastQrImageKey] ?? '';
       final bankName = settings[_bankNameKey] ?? '';
+      if (!mounted) return;
       if (results.isNotEmpty) {
         final row = results.first;
         final name = row['name'] as String? ?? '';

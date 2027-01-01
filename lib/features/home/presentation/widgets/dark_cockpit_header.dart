@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/providers/app_icon_provider.dart';
 import '../../../../core/theme/theme_switch.dart';
+import '../../../../core/utils/money.dart';
 import '../../../notifications/presentation/widgets/notification_bell.dart';
 
 /// Green top section of Home: greeting, theme switch, profile shortcut and
@@ -26,8 +26,7 @@ class DarkCockpitHeader extends ConsumerWidget {
   /// "+Rs 1,200", "−Rs 450", or null when everything is settled.
   static String? formatNet(int net) {
     if (net == 0) return null;
-    final amount = NumberFormat('#,###').format(net.abs());
-    return '${net > 0 ? '+' : '−'}Rs $amount';
+    return formatRs(net, signed: true);
   }
 
   @override

@@ -90,7 +90,7 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
     final themeMode = ref.watch(themeModeProvider);
     final accent = ref.watch(accentColorProvider);
     final activeIcon = ref.watch(appIconProvider);
-    final icons = AppIconsConfig.availableIcons;
+    const icons = AppIconsConfig.availableIcons;
 
     return Scaffold(
       backgroundColor: surface,
