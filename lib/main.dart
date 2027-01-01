@@ -27,7 +27,7 @@ void main() async {
     try {
       await Supabase.initialize(
         url: AppConfig.supabaseUrl,
-        anonKey: AppConfig.supabaseAnonKey,
+        publishableKey: AppConfig.supabaseAnonKey,
       );
       // Remember who is signed in (Google), including after the web
       // sign-in redirect comes back.

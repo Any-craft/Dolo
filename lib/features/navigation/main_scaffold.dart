@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/update/update_provider.dart';
 import '../../core/update/update_service.dart';
 import '../../core/widgets/update_available_dialog.dart';
@@ -28,6 +29,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   @override
   void initState() {
     super.initState();
+    if (!AppConfig.enableSelfUpdate) return;
     _updateTapSub = UpdateService.updateTapStream.listen((_) {
       _handleUpdateNotificationTap();
     });

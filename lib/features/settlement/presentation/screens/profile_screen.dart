@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../../core/config/app_config.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_typography.dart';
@@ -356,13 +357,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                     ),
                   ),
-                  const Divider(height: 1),
-                  _UpdateSettingsRow(
-                    isDark: isDark,
-                    checking: _checkingUpdate,
-                    version: ref.watch(currentAppVersionProvider).valueOrNull,
-                    onTap: _checkForUpdates,
-                  ),
+                  if (AppConfig.enableSelfUpdate) ...[
+                    const Divider(height: 1),
+                    _UpdateSettingsRow(
+                      isDark: isDark,
+                      checking: _checkingUpdate,
+                      version: ref.watch(currentAppVersionProvider).valueOrNull,
+                      onTap: _checkForUpdates,
+                    ),
+                  ],
                 ],
               ),
             ),

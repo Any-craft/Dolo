@@ -1,4 +1,4 @@
-package com.example.dolo
+package pk.dolo.app
 
 import android.content.ComponentName
 import android.content.pm.PackageManager
@@ -36,8 +36,7 @@ class MainActivity : FlutterActivity() {
             }
     }
 
-    // Aliases are declared relative to the code namespace (com.example.dolo),
-    // which can differ from the application ID once that is renamed.
+    // Aliases are declared relative to the code namespace (pk.dolo.app).
     private fun aliasClass(id: String): String =
         "${MainActivity::class.java.`package`!!.name}.Icon_$id"
 

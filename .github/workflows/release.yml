@@ -146,7 +146,7 @@ jobs:
         run: flutter pub get
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=ENABLE_SELF_UPDATE=true
 
       - name: Prepare versioned APK artifact
         id: artifact

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../config/app_config.dart';
 import '../database/app_settings_store.dart';
 import '../notifications/notification_service.dart';
 
@@ -299,7 +300,7 @@ class UpdateService {
   }) async {
     final currentVersion = await getCurrentVersion();
 
-    if (kIsWeb) {
+    if (kIsWeb || !AppConfig.enableSelfUpdate) {
       return UpdateCheckResult(
         status: UpdateCheckStatus.upToDate,
         currentVersion: currentVersion,

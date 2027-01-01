@@ -27,7 +27,7 @@ val hasReleaseSigning =
         !keystoreProperties.getProperty("keyAlias").isNullOrBlank()
 
 android {
-    namespace = "com.example.dolo"
+    namespace = "pk.dolo.app"
     // SDK 36 is required by flutter_plugin_android_lifecycle (see android/build.gradle.kts).
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
@@ -40,9 +40,7 @@ android {
     }
 
     defaultConfig {
-        // Preserved for existing installs and Google Sign-In OAuth client registration.
-        // Note: Play Console requires a non-com.example applicationId if publishing to Play Store.
-        applicationId = "com.example.dolo"
+        applicationId = "pk.dolo.app"
         minSdk = flutter.minSdkVersion
         targetSdk = 35
         versionCode = flutter.versionCode

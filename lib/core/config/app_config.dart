@@ -76,4 +76,11 @@ class AppConfig {
       return true;
     }
   }
+
+  /// Controls GitHub Releases self-update checks/UI.
+  /// Pass `--dart-define=ENABLE_SELF_UPDATE=false` for Google Play Store builds.
+  static const bool enableSelfUpdate = bool.fromEnvironment(
+    'ENABLE_SELF_UPDATE',
+    defaultValue: true,
+  );
 }
